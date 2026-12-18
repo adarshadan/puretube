@@ -233,6 +233,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { pendingPlaylist.collect { openPlaylist(it) } }
 
         CrashReportDialog()
+        UpdateDialog()
         val limitHit by PlayerHolder.limitReached.collectAsState()
         if (limitHit) AlertDialog(onDismissRequest = {},
             title = { Text("Daily limit reached") },
@@ -358,6 +359,30 @@ fun switchTo(id: String) {
 }
 
 val LocalNav = androidx.compose.runtime.staticCompositionLocalOf<NavHostController?> { null }
+
+/** Checks for a new version on start (at most every 6 hours) and offers to install it. */
+@Composable
+private fun UpdateDialog() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { com.adarsha.puretube.update.Updater.check(ctx) }
+    val rel by com.adarsha.puretube.update.Updater.available.collectAsState()
+    val prog by com.adarsha.puretube.update.Updater.progress.collectAsState()
+    var dismissed by remember { mutableStateOf(false) }
+    val r = rel ?: return
+    if (dismissed && prog == null) return
+    AlertDialog(onDismissRequest = { if (prog == null) dismissed = true },
+        title = { Text("PureTube ${r.version} is available") },
+        text = {
+            Column {
+                Text(r.notes.ifBlank { "Bug fixes and improvements." }.take(600), style = MaterialTheme.typography.bodySmall)
+                prog?.let { Spacer(Modifier.height(10.dp)); LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth())
+                    Text("Downloading… $it%", style = MaterialTheme.typography.bodySmall, color = TextDim) }
+            }
+        },
+        confirmButton = { TextButton(enabled = prog == null, onClick = { scope.launch { com.adarsha.puretube.update.Updater.install(ctx, r) } }) { Text("Update") } },
+        dismissButton = { TextButton(enabled = prog == null, onClick = { dismissed = true }) { Text("Later") } })
+}
 
 /** If the app crashed last time, show what happened so it can be shared and fixed. */
 @Composable

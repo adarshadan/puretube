@@ -624,6 +624,8 @@ fun SettingsScreen(onSignIn: () -> Unit = {}, onAddAccount: () -> Unit = {}) {
                 }
             }
         }
+        item { Section("Updates") }
+        item { UpdatesCard() }
         item { Section("About") }
         item {
             Text("PureTube 1.0 — personal build. No ads, no Shorts, no recommendations. Data stays on this phone.",
@@ -743,6 +745,43 @@ private fun RegionPicker() {
 }
 
 /** Daily watching limit and a summary of the last 7 days. */
+@Composable
+private fun UpdatesCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf(com.adarsha.puretube.update.Updater.token(ctx)) }
+    var editing by remember { mutableStateOf(token.isBlank()) }
+    val msg by com.adarsha.puretube.update.Updater.message.collectAsState()
+    val prog by com.adarsha.puretube.update.Updater.progress.collectAsState()
+    var checking by remember { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp)).background(Surface1).padding(14.dp)) {
+        Text("Version ${com.adarsha.puretube.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
+        Text("Updates come from your private GitHub repository (${com.adarsha.puretube.update.Updater.REPO}). PureTube checks when it opens.",
+            fontSize = 12.sp, color = TextDim)
+        Spacer(Modifier.height(10.dp))
+        if (editing) {
+            OutlinedTextField(token, { token = it }, singleLine = true, label = { Text("GitHub access token") },
+                placeholder = { Text("github_pat_…") }, modifier = Modifier.fillMaxWidth())
+            Text("Create one at github.com → Settings → Developer settings → Fine-grained tokens: repository access " +
+                "\"Only select repositories\" → puretube, permission Contents: Read-only.", fontSize = 11.sp, color = TextDim)
+            Spacer(Modifier.height(8.dp))
+            GradientButton("Save token", null, Modifier.fillMaxWidth()) {
+                com.adarsha.puretube.update.Updater.setToken(ctx, token); editing = false
+                scope.launch { checking = true; com.adarsha.puretube.update.Updater.check(ctx, manual = true); checking = false }
+            }
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Token saved", color = TextDim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { editing = true }) { Text("Change") }
+        }
+        Spacer(Modifier.height(8.dp))
+        GhostButton(if (checking) "Checking…" else "Check for updates", Icons.Default.SystemUpdate, Modifier.fillMaxWidth()) {
+            scope.launch { checking = true; com.adarsha.puretube.update.Updater.check(ctx, manual = true); checking = false }
+        }
+        prog?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) }
+        msg?.let { Text(it, fontSize = 12.sp, color = TextDim, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
 @Composable
 private fun FocusCard() {
     var limit by remember { mutableIntStateOf(Store.dailyLimitMin) }
