@@ -1,6 +1,6 @@
 {
-  "version": "3.0",
-  "size": 18095306,
-  "notes": "\u2022 Endless For you feed and Recommended tab\n\u2022 No personal names or accounts built into the app",
+  "version": "3.1",
+  "size": 18095302,
+  "notes": "\u2022 The Recommended tab under a playing video is now endless\n\u2022 Fixed lists that stopped loading more\n\u2022 About shows the real version",
   "apk": "releases/PureTube.apk"
 }

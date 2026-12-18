@@ -90,7 +90,7 @@ class McpServer(port: Int, private val token: () -> String = { Store.mcpToken })
                 val v = if (asked in listOf("2025-06-18", "2025-03-26", "2024-11-05")) asked else "2025-03-26"
                 ok(JSONObject().put("protocolVersion", v)
                     .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))
-                    .put("serverInfo", JSONObject().put("name", "puretube").put("version", "1.0"))
+                    .put("serverInfo", JSONObject().put("name", "puretube").put("version", app.puretube.BuildConfig.VERSION_NAME))
                     .put("instructions", "PureTube is the user's personal ad-free, Shorts-free YouTube app on their phone. " +
                         "Use watch_video to actually look at a video (frames + transcript). Use save_key_moments to add " +
                         "timestamped highlights that appear inside the app. play_on_phone and control_playback drive the phone."))

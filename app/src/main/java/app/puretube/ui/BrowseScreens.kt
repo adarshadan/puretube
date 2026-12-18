@@ -644,7 +644,7 @@ fun SettingsScreen(onSignIn: () -> Unit = {}, onAddAccount: () -> Unit = {}) {
         item { UpdatesCard() }
         item { Section("About") }
         item {
-            Text("PureTube 1.0 — personal build. No ads, no Shorts, no recommendations. Data stays on this phone.",
+            Text("PureTube ${app.puretube.BuildConfig.VERSION_NAME} · no ads, no Shorts. Your data stays on this phone.",
                 color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
         }
         item { Spacer(Modifier.height(80.dp)) }

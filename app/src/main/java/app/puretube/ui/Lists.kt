@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableSharedFlow
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -47,17 +49,21 @@ fun BoxScope.BackToTop(state: LazyListState, route: String? = null, bottom: Dp =
     }
 }
 
-/** Calls [onLoadMore] whenever the user gets within a few items of the end. Re-arms after each load. */
+/**
+ * Calls [onLoadMore] whenever the user gets within a few items of the end.
+ * The watcher is keyed only on the list, so starting a load never cancels it (that was why lists stopped growing).
+ */
 @Composable
 fun LoadMoreWhenNearEnd(state: LazyListState, enabled: Boolean, buffer: Int = 5, onLoadMore: suspend () -> Unit) {
-    val near by remember {
-        derivedStateOf {
+    val canLoad by rememberUpdatedState(enabled)
+    val load by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(state) {
+        snapshotFlow {
             val info = state.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            info.totalItemsCount > 0 && last >= info.totalItemsCount - buffer
-        }
+            canLoad && info.totalItemsCount > 0 && last >= info.totalItemsCount - buffer
+        }.distinctUntilChanged().filter { it }.collect { load() }
     }
-    LaunchedEffect(near, enabled) { if (near && enabled) onLoadMore() }
 }
 
 /** Footer for paged lists: spinner while loading, Retry after an error, or a manual "Load more". */
