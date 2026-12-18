@@ -16,12 +16,12 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Checks the private GitHub repository for a newer release and installs it.
+ * Checks the private GitHub repository (releases/latest.json) for a newer version and installs it.
  * Android always shows its own "Install" confirmation for apps installed outside the Play Store.
  */
 object Updater {
     const val REPO = "adarshadan/puretube"
-    data class Release(val version: String, val notes: String, val assetId: Long, val size: Long)
+    data class Release(val version: String, val notes: String, val assetId: Long, val size: Long, val path: String = "releases/PureTube.apk")
 
     val available = MutableStateFlow<Release?>(null)
     val progress = MutableStateFlow<Int?>(null)      // 0..100 while downloading
@@ -48,18 +48,16 @@ object Updater {
         val tok = token(ctx)
         if (tok.isBlank()) { if (manual) message.value = "Add your GitHub access token first (Settings → Updates)."; return@withContext null }
         runCatching {
-            val req = Request.Builder().url("https://api.github.com/repos/$REPO/releases/latest")
-                .header("Authorization", "Bearer $tok").header("Accept", "application/vnd.github+json").build()
+            // releases/latest.json in the repository: {"version":"2.8","notes":"…","apk":"releases/PureTube.apk","size":123}
+            val req = Request.Builder().url("https://api.github.com/repos/$REPO/contents/releases/latest.json")
+                .header("Authorization", "Bearer $tok").header("Accept", "application/vnd.github.raw+json").build()
             Downloader.instance.client.newCall(req).execute().use { r ->
-                if (r.code == 404) { if (manual) message.value = "No releases yet."; return@runCatching null }
+                if (r.code == 404) { if (manual) message.value = "No published versions yet."; return@runCatching null }
                 if (!r.isSuccessful) error("GitHub said ${r.code}" + if (r.code == 401) " (token is wrong or expired)" else "")
                 val j = JSONObject(r.body!!.string())
-                val tag = j.getString("tag_name")
-                val assets = j.getJSONArray("assets")
-                val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") }
-                    ?: error("The release has no APK attached")
+                val ver = j.getString("version")
                 p.edit().putLong("upd_checked", System.currentTimeMillis()).apply()
-                if (newer(tag, BuildConfig.VERSION_NAME)) Release(tag.trimStart('v'), j.optString("body"), apk.getLong("id"), apk.optLong("size"))
+                if (newer(ver, BuildConfig.VERSION_NAME)) Release(ver, j.optString("notes"), 0, j.optLong("size"), j.optString("apk", "releases/PureTube.apk"))
                 else { if (manual) message.value = "PureTube ${BuildConfig.VERSION_NAME} is the latest version."; null }
             }
         }.onFailure { if (manual) message.value = "Couldn't check: ${it.message}" }
@@ -71,8 +69,8 @@ object Updater {
         progress.value = 0
         runCatching {
             val file = File(ctx.cacheDir, "update.apk")
-            val req = Request.Builder().url("https://api.github.com/repos/$REPO/releases/assets/${rel.assetId}")
-                .header("Authorization", "Bearer ${token(ctx)}").header("Accept", "application/octet-stream").build()
+            val req = Request.Builder().url("https://api.github.com/repos/$REPO/contents/${rel.path}")
+                .header("Authorization", "Bearer ${token(ctx)}").header("Accept", "application/vnd.github.raw+json").build()
             // GitHub redirects to a signed download link; OkHttp drops the token on that other host, as it should
             Downloader.instance.client.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) error("download failed (${r.code})")
