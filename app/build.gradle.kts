@@ -6,15 +6,15 @@ plugins {
 }
 
 android {
-    namespace = "com.adarsha.puretube"
+    namespace = "app.puretube"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.adarsha.puretube"
+        applicationId = "app.puretube"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "2.8"
+        versionCode = 21
+        versionName = "3.0"
     }
 
     signingConfigs {

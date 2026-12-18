@@ -1,0 +1,479 @@
+package app.puretube.player
+
+import android.content.Context
+import android.media.MediaCodecList
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.dash.DefaultDashChunkSource
+import androidx.media3.exoplayer.dash.manifest.DashManifestParser
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import app.puretube.data.KeyMoment
+import app.puretube.data.Quality
+import app.puretube.data.SponsorSegment
+import app.puretube.data.Store
+import app.puretube.data.TranscriptLine
+import app.puretube.data.VideoItem
+import app.puretube.data.Yt
+import app.puretube.net.Downloader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeOtfDashManifestCreator
+import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.Stream
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream
+import java.io.ByteArrayInputStream
+
+/** One app-wide player, shared by the UI, the media notification and the MCP server. */
+object PlayerHolder {
+    private lateinit var app: Context
+    lateinit var player: ExoPlayer; private set
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    val current = MutableStateFlow<VideoItem?>(null)
+    val info = MutableStateFlow<StreamInfo?>(null)
+    val loading = MutableStateFlow(false)
+    val error = MutableStateFlow<String?>(null)
+    val qualities = MutableStateFlow<List<Quality>>(emptyList())
+    val selected = MutableStateFlow<Quality?>(null)
+    val autoQuality = MutableStateFlow(true)
+    val audioOnly = MutableStateFlow(false)
+    val transcript = MutableStateFlow<List<TranscriptLine>>(emptyList())
+    val transcriptLang = MutableStateFlow<String?>(null)
+    val moments = MutableStateFlow<List<KeyMoment>>(emptyList())
+    val sponsors = MutableStateFlow<List<SponsorSegment>>(emptyList())
+    val sleepAt = MutableStateFlow(0L)
+    /** Autoplay: the video queued to play next, and seconds left on the countdown (null = nothing pending). */
+    val upNext = MutableStateFlow<VideoItem?>(null)
+    val upNextIn = MutableStateFlow<Int?>(null)
+    val autoplayOn = MutableStateFlow(true)
+    private var countdown: Job? = null
+    fun setAutoplay(on: Boolean) { Store.autoplay = on; autoplayOn.value = on; if (!on) cancelUpNext() }
+    fun cancelUpNext() { countdown?.cancel(); upNextIn.value = null }
+    fun playUpNext() { val v = upNext.value ?: return; cancelUpNext(); play(v.url) }
+
+    /** Picks the first recommended video you haven't just watched. */
+    private fun chooseNext(): VideoItem? {
+        val inf = info.value ?: return null
+        val recent = Store.history.value.take(30).map { it.url }.toSet()
+        val cands = Yt.related(inf).filterIsInstance<VideoItem>().filterNot { it.isLive }
+        return cands.firstOrNull { Yt.normalize(it.url) !in recent } ?: cands.firstOrNull()
+    }
+
+    private fun startCountdown() {
+        val next = upNext.value ?: return
+        countdown?.cancel()
+        countdown = scope.launch {
+            for (s in 5 downTo 1) { upNextIn.value = s; delay(1000) }
+            upNextIn.value = null
+            if (upNext.value == next) play(next.url)
+        }
+    }
+
+    /** A-B loop: when both are set, playback repeats between them. */
+    val loopA = MutableStateFlow(-1L)
+    val loopB = MutableStateFlow(-1L)
+    fun clearLoop() { loopA.value = -1; loopB.value = -1 }
+    /** Focus mode: raised when today's watching limit is reached. */
+    val limitReached = MutableStateFlow(false)
+    fun setSkipSilence(on: Boolean) { Store.skipSilence = on; player.skipSilenceEnabled = on }
+
+    /** Description of the audio being played, e.g. "Opus · 160 kbps". */
+    val audioLabel = MutableStateFlow<String?>(null)
+    val toast = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Playlist queue (only used when you press Play all on a playlist). No autoplay otherwise. */
+    val queue = MutableStateFlow<List<VideoItem>>(emptyList())
+    val queueIndex = MutableStateFlow(-1)
+    val queueTitle = MutableStateFlow<String?>(null)
+    /** Last auto-skipped sponsor segment, so the user can undo it. */
+    val lastSkip = MutableStateFlow<SponsorSegment?>(null)
+    private val allowed = HashSet<Long>()
+    val openPlayer = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
+
+    private var videoOnly: List<VideoStream> = emptyList()
+    private var loadJob: Job? = null
+    private var retriedFor: String? = null
+
+    private val ytDash by lazy { YoutubeHttpDataSource.Factory().setRangeParameterEnabled(true).setRnParameterEnabled(true) }
+    private val ytProgressive by lazy { YoutubeHttpDataSource.Factory().setRangeParameterEnabled(false).setRnParameterEnabled(true) }
+    private val plainHttp by lazy { DefaultHttpDataSource.Factory().setUserAgent(Downloader.USER_AGENT) }
+
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        // Audio passes through AudioTap (for the visualiser). Hi-Fi audio keeps full 32-bit float precision to the output.
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(app) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(Store.hifiAudio)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(AudioTap)))
+                    .build()
+        }.setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        val buffer = if (Store.hifiVideo) DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 2_000, 4_000).build()
+            else DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 60_000, 1_000, 2_500).build()
+        player = ExoPlayer.Builder(app, renderers)
+            .setLoadControl(buffer)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
+            .build()
+        // let Android change the screen's refresh rate to suit the video when it can do so without a blink
+        player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+        player.skipSilenceEnabled = Store.skipSilence
+        autoplayOn.value = Store.autoplay
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) {
+                    val q = queue.value; val i = queueIndex.value
+                    if (i >= 0 && i + 1 < q.size) { queueIndex.value = i + 1; startLoad(q[i + 1].url, 0) }
+                    else if (autoplayOn.value && loopA.value < 0) { upNext.value = upNext.value ?: chooseNext(); startCountdown() }
+                }
+            }
+            override fun onPlayerError(e: PlaybackException) {
+                // Stream URLs expire; refetch once and resume where we were.
+                val v = current.value ?: return
+                if (retriedFor == v.url) { error.value = "Playback failed: ${e.errorCodeName}"; return }
+                retriedFor = v.url
+                val pos = player.currentPosition
+                error.value = null
+                scope.launch { load(v.url, pos, fresh = true, retried = true) }
+            }
+        })
+        scope.launch { tick() }
+    }
+
+    // ------------------------------------------------------------------ public API
+    fun play(url: String, startMs: Long = -1L) {
+        val idx = queue.value.indexOfFirst { it.url == url || Yt.videoId(it.url) == Yt.videoId(url) }
+        if (idx >= 0) queueIndex.value = idx else { queue.value = emptyList(); queueIndex.value = -1; queueTitle.value = null }
+        startLoad(url, startMs)
+        openPlayer.tryEmit(Unit)
+    }
+
+    fun playQueue(title: String, list: List<VideoItem>, index: Int = 0, shuffle: Boolean = false) {
+        if (list.isEmpty()) return
+        val l = if (shuffle) list.shuffled() else list
+        queue.value = l; queueTitle.value = title; queueIndex.value = if (shuffle) 0 else index
+        startLoad(l[queueIndex.value].url, -1)
+        openPlayer.tryEmit(Unit)
+    }
+
+    fun next() { val i = queueIndex.value; if (i + 1 < queue.value.size) { queueIndex.value = i + 1; startLoad(queue.value[i + 1].url, 0) } }
+    fun previous() { val i = queueIndex.value; if (i > 0) { queueIndex.value = i - 1; startLoad(queue.value[i - 1].url, 0) } }
+
+    private val skipMessages = ArrayList<androidx.media3.exoplayer.PlayerMessage>()
+
+    /**
+     * Schedules one exact skip per segment at its start time. ExoPlayer fires these only when
+     * playback reaches that point by itself, so there is no polling, no repeated seeking and no stutter.
+     */
+    private fun armSkips(segs: List<SponsorSegment>) {
+        skipMessages.forEach { it.cancel() }; skipMessages.clear()
+        val durMs = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        segs.filter { it.endMs - it.startMs in 2_000..600_000 && it.endMs < durMs - 1_000 }.forEach { seg ->
+            skipMessages += player.createMessage { _, _ ->
+                if (seg.startMs in allowed || !Store.sponsorBlock) return@createMessage
+                allowed += seg.startMs
+                player.seekTo(seg.endMs)
+                lastSkip.value = seg
+            }.setLooper(android.os.Looper.getMainLooper()).setPosition(seg.startMs).setDeleteAfterDelivery(true).send()
+        }
+    }
+
+    fun undoSkip() {
+        val s = lastSkip.value ?: return
+        allowed += s.startMs; lastSkip.value = null
+        player.seekTo(s.startMs)
+    }
+
+    private fun startLoad(url: String, startMs: Long) {
+        cancelUpNext(); upNext.value = null
+        loadJob?.cancel()
+        retriedFor = null; allowed.clear(); lastSkip.value = null; clearLoop()
+        skipMessages.forEach { it.cancel() }; skipMessages.clear()
+        loadJob = scope.launch { load(url, startMs, fresh = false, retried = false) }
+    }
+
+    fun setQuality(q: Quality?) {
+        val inf = info.value ?: return
+        autoQuality.value = q == null
+        val pos = player.currentPosition
+        val wasPlaying = player.playWhenReady
+        selected.value = q ?: autoPick()
+        prepare(inf, pos, wasPlaying)
+    }
+
+    fun setAudioOnly(on: Boolean) {
+        if (audioOnly.value == on) return
+        audioOnly.value = on
+        val inf = info.value ?: return
+        prepare(inf, player.currentPosition, player.playWhenReady)
+    }
+
+    fun setSpeed(s: Float) { player.playbackParameters = PlaybackParameters(s) }
+
+    fun setSleepTimer(minutes: Int) {
+        sleepAt.value = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
+    }
+
+    fun seekTo(ms: Long) = player.seekTo(ms.coerceAtLeast(0))
+
+    fun stop() {
+        current.value?.let { Store.savePosition(it.url, player.currentPosition) }
+        player.stop(); player.clearMediaItems()
+        current.value = null; info.value = null
+    }
+
+    fun refreshMoments() {
+        val inf = info.value ?: return
+        moments.value = Yt.keyMoments(inf, transcript.value)
+    }
+
+    /** Which caption track is showing: language tag (null = spoken language) and whether translated to English. */
+    val captionLang = MutableStateFlow<String?>(null)
+    val captionTranslate = MutableStateFlow(false)
+
+    fun setCaptions(lang: String?, translate: Boolean) {
+        captionLang.value = lang; captionTranslate.value = translate
+        scope.launch { loadTranscript(lang) }
+    }
+
+    suspend fun loadTranscript(lang: String?) {
+        val inf = info.value ?: return
+        runCatching { Yt.transcript(inf, lang, if (captionTranslate.value) "en" else null) }.onSuccess { (label, lines) ->
+            transcriptLang.value = label; transcript.value = lines
+            moments.value = Yt.keyMoments(inf, lines)
+        }
+    }
+
+    // ------------------------------------------------------------------ internals
+    private suspend fun load(url: String, startMs: Long, fresh: Boolean, retried: Boolean) {
+        loading.value = true; error.value = null
+        try {
+            val inf = Yt.stream(url, fresh)
+            val vid = Yt.infoToVideo(inf)
+            if (!retried) {
+                info.value = inf; current.value = vid
+                transcript.value = emptyList(); transcriptLang.value = null
+                moments.value = Yt.keyMoments(inf, emptyList()); sponsors.value = emptyList()
+                Store.addHistory(vid)
+            } else info.value = inf
+            videoOnly = inf.videoOnlyStreams.filter { it.isUrl || it.deliveryMethod == DeliveryMethod.DASH }
+            qualities.value = buildQualities(videoOnly)
+            if (autoQuality.value || selected.value == null || !retried) {
+                selected.value = if (autoQuality.value) autoPick() else matchQuality(selected.value) ?: autoPick()
+            }
+            val resume = when {
+                startMs >= 0 -> startMs
+                inf.streamType == StreamType.LIVE_STREAM -> 0
+                else -> Store.position(vid.url).takeIf { it < (inf.duration * 1000 - 15_000) } ?: 0
+            }
+            prepare(inf, resume, true)
+            if (!retried) {
+                upNext.value = chooseNext()
+                captionLang.value = null
+                scope.launch { loadTranscript(null) }
+                if (Store.sponsorBlock) scope.launch {
+                    val segs = Yt.sponsorSegments(vid.url)
+                    if (current.value?.url == vid.url) { sponsors.value = segs; armSkips(segs) }
+                }
+            }
+        } catch (e: Exception) {
+            error.value = e.message ?: e.javaClass.simpleName
+        } finally {
+            loading.value = false
+        }
+    }
+
+    private fun prepare(inf: StreamInfo, positionMs: Long, playWhenReady: Boolean) {
+        val source = runCatching { buildSource(inf) }.getOrElse {
+            error.value = "Could not build stream: ${it.message}"; return
+        }
+        player.setMediaSource(source, positionMs)
+        player.prepare()
+        player.playWhenReady = playWhenReady
+        if (Store.sponsorBlock && sponsors.value.isNotEmpty()) armSkips(sponsors.value)
+    }
+
+    private fun mediaItem(inf: StreamInfo, uri: String) = MediaItem.Builder()
+        .setUri(uri)
+        .setMediaId(Yt.normalize(inf.url))
+        .setMediaMetadata(MediaMetadata.Builder()
+            .setTitle(inf.name).setArtist(inf.uploaderName)
+            .setArtworkUri(Yt.bestImage(inf.thumbnails)?.let(Uri::parse)).build())
+        .build()
+
+    private fun buildSource(inf: StreamInfo): MediaSource {
+        if (inf.streamType == StreamType.LIVE_STREAM || inf.streamType == StreamType.AUDIO_LIVE_STREAM) {
+            val hls = inf.hlsUrl
+            require(!hls.isNullOrEmpty()) { "Live stream has no HLS url" }
+            return HlsMediaSource.Factory(plainHttp).createMediaSource(mediaItem(inf, hls))
+        }
+        val audio = pickAudio(inf.audioStreams)
+        audioLabel.value = audio?.let { a ->
+            val codec = when { (a.codec ?: "").startsWith("opus") -> "Opus"; (a.codec ?: "").startsWith("mp4a") -> "AAC"; else -> a.codec ?: "Audio" }
+            val kbps = if (a.averageBitrate > 0) a.averageBitrate else a.bitrate / 1000
+            "$codec · $kbps kbps"
+        }
+        val q = selected.value
+        if (audioOnly.value && audio != null) return ytSource(audio, inf)
+        if (q != null && q.index >= 0 && audio != null) {
+            val v = videoOnly[q.index]
+            return MergingMediaSource(true, ytSource(v, inf), ytSource(audio, inf))
+        }
+        // Fallback: legacy muxed stream (usually 360p)
+        val muxed = inf.videoStreams.filter { it.isUrl }.maxByOrNull { it.height }
+            ?: error("No playable streams found")
+        return ProgressiveMediaSource.Factory(ytProgressive).createMediaSource(mediaItem(inf, muxed.content))
+    }
+
+    private fun ytSource(s: Stream, inf: StreamInfo): MediaSource {
+        val item = mediaItem(inf, s.content)
+        val itag = s.itagItem
+        try {
+            if (itag != null) {
+                val manifest = when (s.deliveryMethod) {
+                    DeliveryMethod.PROGRESSIVE_HTTP ->
+                        YoutubeProgressiveDashManifestCreator.fromProgressiveStreamingUrl(s.content, itag, inf.duration)
+                    DeliveryMethod.DASH ->
+                        YoutubeOtfDashManifestCreator.fromOtfStreamingUrl(s.content, itag, inf.duration)
+                    else -> null
+                }
+                if (manifest != null) {
+                    val parsed = DashManifestParser().parse(Uri.parse(s.content), ByteArrayInputStream(manifest.toByteArray()))
+                    return DashMediaSource.Factory(DefaultDashChunkSource.Factory(ytDash), ytDash)
+                        .createMediaSource(parsed, item)
+                }
+            }
+        } catch (_: Exception) { /* fall back below */ }
+        return ProgressiveMediaSource.Factory(ytProgressive).createMediaSource(item)
+    }
+
+    private fun pickAudio(list: List<AudioStream>): AudioStream? {
+        val usable = list.filter { it.isUrl || it.deliveryMethod == DeliveryMethod.DASH }
+        val original = usable.filter { it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL }
+            .ifEmpty { usable }
+        return original.maxByOrNull { (if (it.averageBitrate > 0) it.averageBitrate else it.bitrate / 1000) }
+    }
+
+    // ------------------------------------------------------------------ quality logic
+    private val decoders: Set<String> by lazy {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
+            .filter { Build.VERSION.SDK_INT < 29 || it.isHardwareAccelerated }
+            .flatMap { it.supportedTypes.toList() }.map { it.lowercase() }.toSet()
+    }
+
+    private fun codecFamily(c: String?): String = when {
+        c == null -> "unknown"
+        c.startsWith("avc") -> "H.264"
+        c.startsWith("vp9") || c.startsWith("vp09") -> "VP9"
+        c.startsWith("av01") -> "AV1"
+        else -> c
+    }
+
+    private fun supported(fam: String) = when (fam) {
+        "H.264" -> true
+        "VP9" -> "video/x-vnd.on2.vp9" in decoders
+        "AV1" -> "video/av01" in decoders
+        else -> true
+    }
+
+    private fun buildQualities(list: List<VideoStream>): List<Quality> {
+        val byRes = list.withIndex().groupBy { it.value.height to it.value.fps.coerceAtLeast(30).let { f -> if (f > 30) 60 else 30 } }
+        val all = byRes.mapNotNull { (key, group) ->
+            val (h, fps) = key
+            val ok = group.filter { supported(codecFamily(it.value.codec)) }
+            // Prefer H.264 up to 1080p (cooler, universal hardware decode); above that VP9, then AV1.
+            val pick = ok.minByOrNull {
+                if (Store.hifiVideo) when (codecFamily(it.value.codec)) {   // best picture per bit first
+                    "AV1" -> 0; "VP9" -> 1; "H.264" -> 2; else -> 3
+                } else when (codecFamily(it.value.codec)) {
+                    "H.264" -> if (h <= 1080) 0 else 3
+                    "VP9" -> 1
+                    "AV1" -> 2
+                    else -> 4
+                }
+            } ?: return@mapNotNull null
+            val v = pick.value
+            Quality("${h}p" + (if (fps > 30) "60" else ""), h, fps, codecFamily(v.codec), v.bitrate, pick.index)
+        }.sortedWith(compareByDescending<Quality> { it.height }.thenByDescending { it.fps })
+        // battery mode: keep 30 fps versions where both exist
+        val capped = Store.fpsMode == "battery" ||
+            (Store.fpsMode.startsWith("fixed:") && (Store.fpsMode.removePrefix("fixed:").toFloatOrNull() ?: 60f) <= 30f)
+        return if (capped) all.filterNot { q -> q.fps > 30 && all.any { it.height == q.height && it.fps <= 30 } } else all
+    }
+
+    private fun onWifi(): Boolean {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return !cm.isActiveNetworkMetered || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    private fun autoPick(): Quality? {
+        if (Store.hifiVideo) return qualities.value.maxWithOrNull(compareBy<Quality> { it.height }.thenBy { it.fps }.thenBy { it.bitrate })
+        val target = if (onWifi()) Store.preferredHeight else Store.mobileHeight
+        val qs = qualities.value
+        return qs.filter { it.height <= target }.maxWithOrNull(compareBy<Quality> { it.height }.thenBy { it.fps })
+            ?: qs.minByOrNull { it.height }
+    }
+
+    private fun matchQuality(q: Quality?): Quality? =
+        q?.let { s -> qualities.value.firstOrNull { it.height == s.height && it.fps == s.fps } }
+
+    // ------------------------------------------------------------------ periodic work
+    private var pendingWatch = 0L
+    private suspend fun tick() {
+        var n = 0
+        var last = System.currentTimeMillis()
+        while (scope.isActive) {
+            // check often while a loop is set, so the jump back is precise
+            delay(if (loopB.value > 0) 60 else 400)
+            val now = System.currentTimeMillis(); val dt = now - last; last = now
+            val v = current.value ?: continue
+            val pos = player.currentPosition
+            val a = loopA.value; val b = loopB.value
+            if (a >= 0 && b > a && player.isPlaying && pos >= b) player.seekTo(a)
+            val sleep = sleepAt.value
+            if (sleep > 0 && System.currentTimeMillis() >= sleep) {
+                player.pause(); sleepAt.value = 0; toast.tryEmit("Sleep timer: paused")
+            }
+            if (player.isPlaying) {
+                pendingWatch += dt
+                if (pendingWatch >= 10_000) { Store.addWatched(pendingWatch, v.channel.ifBlank { "Unknown" }); pendingWatch = 0 }
+                val limit = Store.dailyLimitMin
+                if (limit > 0 && !limitReached.value && Store.watchedMs() + pendingWatch >= (limit + Store.extraMinutesToday) * 60_000L) {
+                    player.pause(); limitReached.value = true
+                }
+            }
+            if (++n % 12 == 0 && player.isPlaying) Store.savePosition(v.url, pos)
+        }
+    }
+}

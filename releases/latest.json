@@ -1,6 +1,6 @@
 {
-  "version": "2.8",
-  "size": 18078942,
-  "notes": "Updates now arrive inside the app.\n\u2022 Autoplay with an Up next countdown (switch in the player and Settings)\n\u2022 Loop a section, notes with timestamps, skip silence\n\u2022 Focus mode: daily limit and weekly summary",
+  "version": "3.0",
+  "size": 18095306,
+  "notes": "\u2022 Endless For you feed and Recommended tab\n\u2022 No personal names or accounts built into the app",
   "apk": "releases/PureTube.apk"
 }
