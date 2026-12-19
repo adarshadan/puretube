@@ -1,6 +1,6 @@
 {
-  "version": "3.4",
-  "size": 28139399,
-  "notes": "\u2022 New app icon\n\u2022 Your own playlists: tap Save under a video or long-press any video\n\u2022 Landscape and tablet layout: side menu, compact lists, scrollable panels",
+  "version": "3.5",
+  "size": 28147183,
+  "notes": "\u2022 Faster search suggestions as you type\n\u2022 Keyboard closes when a search starts or you scroll results\n\u2022 Online / offline banner",
   "apk": "releases/PureTube.apk"
 }

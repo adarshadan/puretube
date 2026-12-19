@@ -37,6 +37,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         installCrashReporter()
+        app.puretube.net.Connectivity.init(this)
         Store.init(this)
         NewPipe.init(Downloader.instance)
         applyRegion()

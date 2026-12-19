@@ -228,12 +228,19 @@ fun SearchScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onPla
     var moreError by remember { mutableStateOf<String?>(null) }
     var hasMore by remember { mutableStateOf(SearchState.page?.next != null) }
 
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    // scrolling the results also puts the keyboard away
+    LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow { listState.isScrollInProgress }.collect { if (it) { keyboard?.hide(); focus.clearFocus() } }
+    }
     var voiceResult by remember { mutableStateOf<String?>(null) }
     val voice = rememberLauncherForActivityResult(VoiceSearch()) { said -> if (!said.isNullOrBlank()) voiceResult = said }
 
     fun run(q: String) {
         if (q.isBlank()) return
         showSug = false
+        keyboard?.hide(); focus.clearFocus()   // results are what matter now
         if (q.contains("youtu") && Yt.isPlaylistUrl(q)) { onPlaylist(q); return }
         if (Yt.videoId(q) != null && (q.contains("youtu") || q.contains("/"))) { onPlayUrl(q); return }
         if (q.contains("youtube.com/@") || q.contains("/channel/")) { onChannel(q); return }
@@ -254,8 +261,11 @@ fun SearchScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onPla
         if (SearchState.voiceRequest) { SearchState.voiceRequest = false; voice.launch(Unit) }
     }
     LaunchedEffect(query) {
-        if (query.length < 2 || query == SearchState.query) { suggestions = emptyList(); return@LaunchedEffect }
-        delay(250); suggestions = Yt.suggestions(query)
+        if (query.isBlank()) { suggestions = emptyList(); return@LaunchedEffect }
+        if (!showSug) return@LaunchedEffect
+        delay(120)                       // tiny pause so fast typing doesn't fire a request per letter
+        val r = Yt.suggestions(query)
+        if (r.isNotEmpty() || query.length < 3) suggestions = r   // keep the previous list visible until new ones arrive
     }
     // infinite scroll: keeps fetching pages until enough NEW items arrive (some pages are mostly Shorts)
     suspend fun loadMore() {

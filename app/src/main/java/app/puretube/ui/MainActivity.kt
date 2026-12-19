@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
@@ -301,6 +302,7 @@ class MainActivity : ComponentActivity() {
           }
         }
         }
+        ConnectionBanner()   // drawn last so it sits above everything
     }
 }
 
@@ -367,6 +369,29 @@ fun switchTo(id: String) {
 }
 
 val LocalNav = androidx.compose.runtime.staticCompositionLocalOf<NavHostController?> { null }
+
+/** Offline: a banner that stays until the connection returns. Back online: a short green note, then it slides away. */
+@Composable
+private fun ConnectionBanner() {
+    val online by app.puretube.net.Connectivity.online.collectAsState()
+    var show by remember { mutableStateOf(!online) }
+    var wasOffline by remember { mutableStateOf(!online) }
+    LaunchedEffect(online) {
+        if (!online) { show = true; wasOffline = true }
+        else if (wasOffline) { show = true; kotlinx.coroutines.delay(2500); show = false; wasOffline = false }
+        else show = false
+    }
+    androidx.compose.animation.AnimatedVisibility(show, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
+        modifier = Modifier.zIndex(10f)) {
+        Row(Modifier.fillMaxWidth().background(if (online) Color(0xFF15803D) else Color(0xFF3F3F46)).statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (online) Icons.Default.Wifi else Icons.Default.WifiOff, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(if (online) "Back online" else "You're offline · downloaded videos still play",
+                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
 
 /** Checks for a new version on start (at most every 6 hours) and offers to install it. */
 @Composable

@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.asCoroutineDispatcher
 import org.json.JSONArray
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
@@ -82,9 +83,19 @@ object Yt {
         SearchPage(convert(more.items), more.nextPage, p.handler, null)
     }
 
-    suspend fun suggestions(q: String): List<String> = io {
-        runCatching { yt.suggestionExtractor.suggestionList(q) }.getOrDefault(emptyList())
+    private val sugCache = object : LinkedHashMap<String, List<String>>(64, .75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<String>>?) = size > 200
     }
+    /** Search suggestions: cached, and never queued behind background work. */
+    suspend fun suggestions(q: String): List<String> = withContext(sugDispatcher) {
+        val k = q.trim().lowercase()
+        synchronized(sugCache) { sugCache[k] }?.let { return@withContext it }
+        runCatching { yt.suggestionExtractor.suggestionList(q) }.getOrDefault(emptyList())
+            .also { if (it.isNotEmpty()) synchronized(sugCache) { sugCache[k] = it } }
+    }
+    private val sugDispatcher = java.util.concurrent.Executors.newFixedThreadPool(2).asCoroutineDispatcher()
+    /** Background exploration (endless recommendations) runs at most 2 lookups at a time. */
+    private val exploreGate = Semaphore(2)
 
     // ---------------- channels ----------------
     class ChannelPage(val channel: ChannelItem, val banner: String?, val description: String?,
@@ -183,7 +194,7 @@ object Yt {
         while (out.size < want && frontier.isNotEmpty() && rounds < 4) {
             rounds++
             val batch = (0 until minOf(4, frontier.size)).map { frontier.removeFirst() }
-            val lists = batch.map { v -> async { runCatching { related(stream(v.url)).filterIsInstance<VideoItem>() }.getOrDefault(emptyList()) } }.awaitAll()
+            val lists = batch.map { v -> async { exploreGate.withPermit { runCatching { related(stream(v.url)).filterIsInstance<VideoItem>() }.getOrDefault(emptyList()) } } }.awaitAll()
             var i = 0
             while (lists.any { it.size > i }) {
                 lists.forEach { l -> l.getOrNull(i)?.let { v ->
