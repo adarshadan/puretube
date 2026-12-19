@@ -78,6 +78,7 @@ object Store {
         _liked.value = readVideos(prefs.getString(key("liked", b), "[]")!!)
         _later.value = readVideos(prefs.getString(key("later", b), "[]")!!)
         _noted.value = readVideos(prefs.getString(key("noted", b), "[]")!!)
+        loadMine()
     }
 
     // ---------- liked videos & watch later (per account; incognito can still like into the borrowed account) ----------
@@ -242,6 +243,33 @@ object Store {
             l.forEach { put(JSONObject().put("url", it.url).put("name", it.name).put("thumb", it.thumbnail ?: "").put("by", it.uploader ?: "").put("n", it.count)) }
         }.toString()).apply()
     }
+
+    // ---------- your own playlists (per account) ----------
+    data class MyPlaylist(val id: String, val name: String, val videos: List<VideoItem>)
+    private val _mine = MutableStateFlow<List<MyPlaylist>>(emptyList())
+    val myPlaylists: StateFlow<List<MyPlaylist>> = _mine
+    private fun loadMine() {
+        _mine.value = runCatching {
+            val a = JSONArray(prefs.getString(key("myplaylists", bucket(_profile.value)), "[]"))
+            (0 until a.length()).map { a.getJSONObject(it) }.map { MyPlaylist(it.getString("id"), it.getString("name"), readVideos(it.getJSONArray("v").toString())) }
+        }.getOrDefault(emptyList())
+    }
+    private fun saveMine(l: List<MyPlaylist>) {
+        _mine.value = l
+        prefs.edit().putString(key("myplaylists", bucket(_profile.value)), JSONArray().apply {
+            l.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("v", JSONArray(writeVideos(it.videos)))) }
+        }.toString()).apply()
+    }
+    fun createPlaylist(name: String, first: VideoItem? = null): MyPlaylist {
+        val p = MyPlaylist("pl_" + System.currentTimeMillis(), name.trim().ifBlank { "My playlist" }, listOfNotNull(first))
+        saveMine(_mine.value + p); return p
+    }
+    fun renamePlaylist(id: String, name: String) = saveMine(_mine.value.map { if (it.id == id) it.copy(name = name.trim()) else it })
+    fun deletePlaylist(id: String) = saveMine(_mine.value.filterNot { it.id == id })
+    fun inPlaylist(id: String, url: String) = _mine.value.firstOrNull { it.id == id }?.videos?.any { it.url == url } == true
+    fun togglePlaylistVideo(id: String, v: VideoItem) = saveMine(_mine.value.map { p ->
+        if (p.id != id) p else if (p.videos.any { it.url == v.url }) p.copy(videos = p.videos.filterNot { it.url == v.url }) else p.copy(videos = p.videos + v)
+    })
 
     // ---------- notes with timestamps (per account) ----------
     data class Note(val ms: Long, val text: String, val created: Long)

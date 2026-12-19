@@ -11,6 +11,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -351,7 +353,11 @@ fun PlayerScreen(
 
     // ---------------------------------------------------------------- sheets
     if (sheet != null) {
-        ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Surface1) {
+        // panels open fully and scroll, so nothing is cut off in landscape; they stay a readable width on wide screens
+        ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Surface1,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetMaxWidth = 640.dp, contentWindowInsets = { WindowInsets.navigationBars }) {
+          Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             when (sheet) {
                 "menu" -> MenuSheet(quality, captions, { sheet = it }, { captions = !captions; sheet = null })
                 "quality" -> QualitySheet { sheet = null }
@@ -362,13 +368,14 @@ fun PlayerScreen(
                 "download" -> DownloadSheet(video, info) { sheet = null }
             }
             Spacer(Modifier.height(24.dp))
+          }
         }
     }
 }
 
 // ==================================================================== overlay controls
 @Composable
-private fun Controls(
+internal fun Controls(
     fullscreen: Boolean, ps: PState, video: VideoItem?, quality: Quality?, moments: List<KeyMoment>,
     sponsors: List<SponsorSegment>, current: KeyMoment?, a: Color, b: Color, frameset: org.schabi.newpipe.extractor.stream.Frameset?,
     onScrub: (Boolean) -> Unit, onMinimize: () -> Unit, onFullscreen: (Boolean) -> Unit,
@@ -597,8 +604,11 @@ private fun Details(
                 }
                 item {
                     val later by Store.later.collectAsState()
-                    val saved = later.any { it.url == v.url }
-                    Chip(if (saved) Icons.Default.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved" else "Save") { Store.toggleLater(v) }
+                    val mine by Store.myPlaylists.collectAsState()
+                    val saved = later.any { it.url == v.url } || mine.any { p -> p.videos.any { it.url == v.url } }
+                    var open by remember { mutableStateOf(false) }
+                    if (open) SaveToDialog(v) { open = false }
+                    Chip(if (saved) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd, if (saved) "Saved" else "Save") { open = true }
                 }
                 item { Chip(Icons.Default.HighQuality, PlayerHolder.selected.value?.label ?: "Quality") { onSheet("quality") } }
                 item { Chip(Icons.Default.Speed, "${PlayerHolder.player.playbackParameters.speed}x") { onSheet("speed") } }
@@ -824,7 +834,7 @@ private fun SheetRow(icon: ImageVector, title: String, value: String?, onClick: 
 }
 
 @Composable
-private fun MenuSheet(q: Quality?, captions: Boolean, open: (String) -> Unit, toggleCaptions: () -> Unit) {
+internal fun MenuSheet(q: Quality?, captions: Boolean, open: (String) -> Unit, toggleCaptions: () -> Unit) {
     val audioOnly by PlayerHolder.audioOnly.collectAsState()
     val auto by PlayerHolder.autoQuality.collectAsState()
     SheetRow(Icons.Default.HighQuality, "Quality", (if (auto) "Auto · " else "") + (q?.label ?: "")) { open("quality") }
@@ -835,7 +845,7 @@ private fun MenuSheet(q: Quality?, captions: Boolean, open: (String) -> Unit, to
 }
 
 @Composable
-private fun QualitySheet(close: () -> Unit) {
+internal fun QualitySheet(close: () -> Unit) {
     val qs by PlayerHolder.qualities.collectAsState()
     val sel by PlayerHolder.selected.collectAsState()
     val auto by PlayerHolder.autoQuality.collectAsState()
@@ -860,7 +870,7 @@ private fun QRow(title: String, sub: String, selected: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun SpeedSheet(accent: Color) {
+internal fun SpeedSheet(accent: Color) {
     var s by remember { mutableFloatStateOf(PlayerHolder.player.playbackParameters.speed) }
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text("%.2fx".format(s), fontSize = 32.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, color = accent)
@@ -875,7 +885,7 @@ private fun SpeedSheet(accent: Color) {
 
 /** Choose a download quality. Sizes are estimates. */
 @Composable
-private fun DownloadSheet(v: VideoItem?, info: org.schabi.newpipe.extractor.stream.StreamInfo?, close: () -> Unit) {
+internal fun DownloadSheet(v: VideoItem?, info: org.schabi.newpipe.extractor.stream.StreamInfo?, close: () -> Unit) {
     val ctx = LocalContext.current
     val opts = remember(info) { info?.let { app.puretube.download.Downloads.options(it) } ?: emptyList() }
     val have = app.puretube.download.Downloads.done.collectAsState().value.filter { it.url == Yt.normalize(v?.url ?: "") }
@@ -906,7 +916,7 @@ private fun DownloadSheet(v: VideoItem?, info: org.schabi.newpipe.extractor.stre
 
 /** Loop a section: set the start and end, or loop a key moment. */
 @Composable
-private fun LoopSheet(moments: List<KeyMoment>, dur: Long, accent: Color, close: () -> Unit) {
+internal fun LoopSheet(moments: List<KeyMoment>, dur: Long, accent: Color, close: () -> Unit) {
     val a by PlayerHolder.loopA.collectAsState(); val b by PlayerHolder.loopB.collectAsState()
     val p = PlayerHolder.player
     Column(Modifier.padding(horizontal = 20.dp)) {
@@ -985,7 +995,7 @@ private fun NotesPanel(v: VideoItem, pos: Long, accent: Color) {
 
 /** Pick a start and end (up to 3 minutes) and save it as an MP4. */
 @Composable
-private fun ClipSheet(info: org.schabi.newpipe.extractor.stream.StreamInfo?, pos: Long, dur: Long, accent: Color, close: () -> Unit) {
+internal fun ClipSheet(info: org.schabi.newpipe.extractor.stream.StreamInfo?, pos: Long, dur: Long, accent: Color, close: () -> Unit) {
     val ctx = LocalContext.current
     val prog by app.puretube.player.Capture.clipProgress.collectAsState()
     var start by remember { mutableLongStateOf(pos.coerceAtLeast(0)) }
@@ -1024,7 +1034,7 @@ private fun ClipSheet(info: org.schabi.newpipe.extractor.stream.StreamInfo?, pos
 }
 
 @Composable
-private fun SleepSheet(close: () -> Unit) {
+internal fun SleepSheet(close: () -> Unit) {
     Text("Sleep timer", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
     listOf(0 to "Off", 10 to "10 minutes", 20 to "20 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "1 hour").forEach { (m, l) ->
         SheetRow(Icons.Default.Bedtime, l, null) { PlayerHolder.setSleepTimer(m); close() }

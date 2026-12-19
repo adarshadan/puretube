@@ -1,6 +1,13 @@
 package app.puretube.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.WatchLater
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -46,9 +53,16 @@ fun LetterAvatar(name: String, size: Int) {
     }
 }
 
+/** True on landscape phones and tablets: lists switch to a compact row layout. */
+@Composable
+fun isWide(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+
 @Composable
 fun VideoCard(v: VideoItem, onClick: () -> Unit, onChannel: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
+    var saving by remember { mutableStateOf(false) }
+    if (saving) SaveToDialog(v) { saving = false }
+    if (isWide()) { VideoRow(v, onClick, onChannel) { saving = true }; return }
+    Column(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { saving = true }).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Surface2)) {
             AsyncImage(v.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             val badge = if (v.isLive) "● LIVE" else formatDuration(v.durationSec)
@@ -79,6 +93,38 @@ fun VideoCard(v: VideoItem, onClick: () -> Unit, onChannel: (() -> Unit)? = null
                 ).joinToString("  ·  ")
                 Text(meta, style = MaterialTheme.typography.bodySmall, color = TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/** Compact card for wide screens: thumbnail on the left, details on the right. */
+@Composable
+private fun VideoRow(v: VideoItem, onClick: () -> Unit, onChannel: (() -> Unit)?, onLong: () -> Unit) {
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Box(Modifier.width(260.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Surface2)) {
+            AsyncImage(v.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val badge = if (v.isLive) "● LIVE" else formatDuration(v.durationSec)
+            if (badge.isNotEmpty()) Text(badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                    .background(if (v.isLive) Color(0xFFE11D48) else Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            val pos = Store.position(v.url)
+            if (pos > 0 && v.durationSec > 0) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x40FFFFFF)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((pos / 1000f / v.durationSec).coerceIn(0f, 1f)).height(3.dp).background(Color(0xFFEF4444)))
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f).padding(top = 2.dp)) {
+            Text(v.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = if (onChannel != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onChannel) else Modifier) {
+                LetterAvatar(v.channel.ifBlank { "?" }, 22); Spacer(Modifier.width(8.dp))
+                Text(v.channel, style = MaterialTheme.typography.bodySmall, color = TextDim, maxLines = 1)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(listOfNotNull(if (v.views >= 0) formatCount(v.views) + " views" else null, v.shortDate()).joinToString("  ·  "),
+                style = MaterialTheme.typography.bodySmall, color = TextDim, maxLines = 1)
         }
     }
 }
@@ -154,4 +200,36 @@ fun PillChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             color = fg)
     }
+}
+
+
+/** "Save to…": Watch later plus your own playlists, with a quick way to make a new one. */
+@Composable
+fun SaveToDialog(v: VideoItem, onDismiss: () -> Unit) {
+    val mine by Store.myPlaylists.collectAsState()
+    val later by Store.later.collectAsState()
+    var creating by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Surface1,
+        title = { Text("Save to…") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                @Composable fun row(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, checked: Boolean, toggle: () -> Unit) =
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = toggle).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked, { toggle() }); Icon(icon, null, tint = TextDim, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp)); Text(label)
+                    }
+                row("Watch later", androidx.compose.material.icons.Icons.Filled.WatchLater, later.any { it.url == v.url }) { Store.toggleLater(v) }
+                mine.forEach { p -> row("${p.name} (${p.videos.size})", androidx.compose.material.icons.Icons.Filled.PlaylistPlay,
+                    p.videos.any { it.url == v.url }) { Store.togglePlaylistVideo(p.id, v) } }
+                if (creating) {
+                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Playlist name") }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { if (name.isNotBlank()) { Store.createPlaylist(name, v); name = ""; creating = false } }) { Text("Create and save") }
+                } else TextButton(onClick = { creating = true }) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.Add, null); Text(" New playlist")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }

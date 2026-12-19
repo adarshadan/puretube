@@ -1,6 +1,6 @@
 {
-  "version": "3.3",
-  "size": 28102019,
-  "notes": "\u2022 Downloads: pick a quality (144p to 4K, or audio only), or set a default in Settings \u2192 Downloads\n\u2022 Downloads play offline and appear in Library \u2192 Downloads",
+  "version": "3.4",
+  "size": 28139399,
+  "notes": "\u2022 New app icon\n\u2022 Your own playlists: tap Save under a video or long-press any video\n\u2022 Landscape and tablet layout: side menu, compact lists, scrollable panels",
   "apk": "releases/PureTube.apk"
 }

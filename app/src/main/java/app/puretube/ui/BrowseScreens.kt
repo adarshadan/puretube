@@ -555,7 +555,9 @@ fun LibraryScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onPl
                 }
             }
         } else if (tab == 4) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
-            if (saved.isEmpty()) item { Centered("No saved playlists", "Open any playlist and tap the bookmark to keep it here.") }
+            item { MyPlaylistsSection(onPlay) }
+            if (saved.isNotEmpty()) item { Text("Saved from YouTube", style = MaterialTheme.typography.labelMedium, color = TextDim,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)) }
             items(saved, key = { it.url }) { p -> PlaylistRow(p) { onPlaylist(p.url) } }
         } else LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
             if (history.isNotEmpty()) item {
@@ -603,6 +605,66 @@ private fun DownloadsList(onPlay: (VideoItem) -> Unit) {
             }
         }
     }
+}
+
+/** Your own playlists: create, open, play all, shuffle, rename, delete, remove videos. */
+@Composable
+private fun MyPlaylistsSection(onPlay: (VideoItem) -> Unit) {
+    val mine by Store.myPlaylists.collectAsState()
+    var openId by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<Store.MyPlaylist?>(null) }
+    var name by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Your playlists", style = MaterialTheme.typography.labelMedium, color = TextDim, modifier = Modifier.weight(1f))
+            TextButton(onClick = { creating = true }) { Icon(Icons.Default.Add, null); Text(" New") }
+        }
+        if (mine.isEmpty()) Text("Long-press any video, or tap Save under a video, to add it to a playlist.", color = TextDim, fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 16.dp))
+        mine.forEach { p ->
+            val open = openId == p.id
+            Row(Modifier.fillMaxWidth().clickable { openId = if (open) null else p.id }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(96.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(8.dp)).background(Surface2), contentAlignment = Alignment.Center) {
+                    p.videos.firstOrNull()?.thumbnail?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                        ?: Icon(Icons.Default.PlaylistPlay, null, tint = TextDim)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) { Text(p.name, fontWeight = FontWeight.SemiBold); Text("${p.videos.size} videos", fontSize = 12.sp, color = TextDim) }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, null, tint = TextDim) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = p; name = p.name })
+                        DropdownMenuItem(text = { Text("Delete playlist") }, onClick = { menu = false; Store.deletePlaylist(p.id) })
+                    }
+                }
+            }
+            if (open) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GradientButton("Play all", Icons.Default.PlayArrow) { PlayerHolder.playQueue(p.name, p.videos) }
+                    GhostButton("Shuffle", Icons.Default.Shuffle) { PlayerHolder.playQueue(p.name, p.videos, 0, true) }
+                }
+                p.videos.forEachIndexed { i, v ->
+                    Row(Modifier.fillMaxWidth().clickable { PlayerHolder.playQueue(p.name, p.videos, i) }.padding(start = 28.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(v.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.width(80.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(6.dp)).background(Surface2))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) { Text(v.title, maxLines = 2, fontSize = 13.sp); Text(v.channel, fontSize = 11.sp, color = TextDim, maxLines = 1) }
+                        IconButton(onClick = { Store.togglePlaylistVideo(p.id, v) }) { Icon(Icons.Default.Close, "Remove", tint = TextDim) }
+                    }
+                }
+            }
+        }
+    }
+    if (creating || renaming != null) AlertDialog(onDismissRequest = { creating = false; renaming = null },
+        title = { Text(if (renaming != null) "Rename playlist" else "New playlist") },
+        text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }) },
+        confirmButton = { TextButton(onClick = {
+            renaming?.let { Store.renamePlaylist(it.id, name) } ?: Store.createPlaylist(name)
+            creating = false; renaming = null; name = "" }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { creating = false; renaming = null }) { Text("Cancel") } })
 }
 
 // ============================================================ SETTINGS

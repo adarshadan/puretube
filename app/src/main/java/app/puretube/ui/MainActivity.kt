@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -247,18 +248,22 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             containerColor = Bg,
             bottomBar = {
-                if (!onPlayer && !route.startsWith("signin") && !route.startsWith("google")) Column {
+                if (!onPlayer && !route.startsWith("signin") && !route.startsWith("google")) Column(Modifier.widthIn(max = if (landscape) 720.dp else Dp.Unspecified)) {
                     androidx.compose.animation.AnimatedVisibility(current != null,
                         enter = slideInVertically(tween(280)) { it } + fadeIn(tween(200)),
                         exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180))) {
                         MiniPlayer { nav.navigate("player") { launchSingleTop = true } }
                     }
-                    BottomBar(nav, route)
+                    if (!landscape) BottomBar(nav, route)
                 }
             },
             contentWindowInsets = if (onPlayer) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets
         ) { pad ->
-            NavHost(nav, "home", Modifier.padding(if (onPlayer) PaddingValues(0.dp) else pad),
+          Row(Modifier.fillMaxSize()) {
+            if (landscape && !onPlayer && !route.startsWith("signin")) SideRail(nav, route)
+            NavHost(nav, "home", Modifier.weight(1f).padding(if (onPlayer) PaddingValues(0.dp) else pad).let {
+                    // on wide screens keep reading width comfortable instead of stretching edge to edge
+                    if (landscape && !onPlayer) it.wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 900.dp) else it },
                 // calm, consistent motion between screens
                 enterTransition = { fadeIn(tween(220, delayMillis = 40)) + slideInHorizontally(tween(260)) { it / 18 } },
                 exitTransition = { fadeOut(tween(160)) },
@@ -293,6 +298,7 @@ class MainActivity : ComponentActivity() {
                         onPlaylist = { u -> nav.popBackStack(); openPlaylist(u) })
                 }
             }
+          }
         }
         }
     }
@@ -308,9 +314,9 @@ fun TopBar(title: String? = null, onSearch: (() -> Unit)? = null) {
     val acct = accounts.firstOrNull { it.id == profile }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (title == null) {
-            Box(Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFFEF4444)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
-            }
+            // the app icon's mark: glowing ring around a play symbol
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_fg), null,
+                modifier = Modifier.size(34.dp).graphicsLayer { scaleX = 1.45f; scaleY = 1.45f })
             Spacer(Modifier.width(8.dp))
             Text("PureTube", style = MaterialTheme.typography.titleLarge, maxLines = 1)
         } else Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1)
@@ -483,6 +489,32 @@ private fun MiniPlayer(onOpen: () -> Unit) {
         Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0x22FFFFFF))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color(0xFFEF4444)))
         }
+    }
+}
+
+/** Landscape navigation: a slim rail on the left keeps the full height for content. */
+@Composable
+private fun SideRail(nav: NavHostController, route: String) {
+    val items = listOf(Triple("home", "Home", Icons.Outlined.Home to Icons.Filled.Home),
+        Triple("search", "Search", Icons.Outlined.Search to Icons.Filled.Search),
+        Triple("library", "Library", Icons.Outlined.VideoLibrary to Icons.Filled.VideoLibrary),
+        Triple("settings", "Settings", Icons.Outlined.Settings to Icons.Filled.Settings))
+    Row(Modifier.fillMaxHeight()) {
+        Column(Modifier.fillMaxHeight().width(80.dp).background(Bg).systemBarsPadding().padding(top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items.forEach { (r, label, icons) ->
+                val on = route == r
+                Column(Modifier.width(64.dp).clip(RoundedCornerShape(16.dp)).background(if (on) Surface2 else Color.Transparent).clickable {
+                    if (on) { ReselectBus.events.tryEmit(r); return@clickable }
+                    if (r == "home") { if (!nav.popBackStack("home", false)) nav.navigate("home") { launchSingleTop = true }; return@clickable }
+                    nav.navigate(r) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
+                }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(if (on) icons.second else icons.first, label, tint = if (on) Color.White else TextDim)
+                    Text(label, fontSize = 11.sp, color = if (on) Color.White else TextDim, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
+        }
+        VerticalDivider(color = Stroke)
     }
 }
 
