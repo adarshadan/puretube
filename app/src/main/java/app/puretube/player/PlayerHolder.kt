@@ -122,6 +122,8 @@ object PlayerHolder {
     private var videoOnly: List<VideoStream> = emptyList()
     private var loadJob: Job? = null
     private var retriedFor: String? = null
+    private const val SLEEP_FADE_MS = 60_000L
+    private var sleepFading = false
     private var retries = 0
     private var lastRetryAt = 0L
     /** Where a sponsor skip was heading, so a failed skip resumes after the sponsor, not before it. */
@@ -563,9 +565,17 @@ object PlayerHolder {
             val a = loopA.value; val b = loopB.value
             if (a >= 0 && b > a && player.isPlaying && pos >= b) player.seekTo(a)
             val sleep = sleepAt.value
-            if (sleep > 0 && System.currentTimeMillis() >= sleep) {
-                player.pause(); sleepAt.value = 0; toast.tryEmit("Sleep timer: paused")
-            }
+            if (sleep > 0) {
+                val left = sleep - System.currentTimeMillis()
+                if (left <= 0) {
+                    player.pause(); sleepAt.value = 0; toast.tryEmit("Sleep timer: paused")
+                    player.volume = 1f; sleepFading = false
+                } else if (left < SLEEP_FADE_MS && player.isPlaying && skipJob?.isActive != true) {
+                    // the last minute fades gently to silence instead of stopping mid-sentence
+                    val t = left / SLEEP_FADE_MS.toFloat()
+                    player.volume = (t * t).coerceIn(0f, 1f); sleepFading = true
+                }
+            } else if (sleepFading) { player.volume = 1f; sleepFading = false }
             if (player.isPlaying) {
                 pendingWatch += dt
                 if (pendingWatch >= 10_000) { Store.addWatched(pendingWatch, v.channel.ifBlank { "Unknown" }); pendingWatch = 0 }

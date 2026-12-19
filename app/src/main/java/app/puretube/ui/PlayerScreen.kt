@@ -369,6 +369,7 @@ fun PlayerScreen(
                 "clip" -> ClipSheet(info, ps.pos, ps.dur, accentA) { sheet = null }
                 "loop" -> LoopSheet(moments, ps.dur, accentA) { sheet = null }
                 "download" -> DownloadSheet(video, info) { sheet = null }
+                "ask" -> AskSheet { sheet = null }
             }
             Spacer(Modifier.height(24.dp))
           }
@@ -432,10 +433,18 @@ internal fun Controls(
                 Text(" / ", color = Color(0x99FFFFFF), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = ts)
                 Text(clock(ps.dur), style = timeStyle)
                 Spacer(Modifier.width(10.dp))
-                current?.let {
-                    Text("• " + it.title, color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f))
-                } ?: Spacer(Modifier.weight(1f))
+                // the chapter you're in (real chapters or auto-generated ones); the video title when there are none
+                val chapter = moments.lastOrNull { it.startSec * 1000 <= ps.pos }?.title
+                val label = chapter ?: current?.title
+                if (label != null) {
+                    androidx.compose.animation.AnimatedContent(label, Modifier.weight(1f), transitionSpec = {
+                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(300)) + androidx.compose.animation.slideInVertically { it / 2 }) togetherWith
+                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
+                    }, label = "chapter") { t ->
+                        Text((if (chapter != null) "› " else "• ") + t, color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else Spacer(Modifier.weight(1f))
                 if (fullscreen && ps.dur > 0) {
                     val speed = p.playbackParameters.speed
                     val ends = System.currentTimeMillis() + ((ps.dur - ps.pos) / speed).toLong()
@@ -610,6 +619,7 @@ private fun Details(
                     if (open) SaveToDialog(v) { open = false }
                     Chip(if (saved) Icons.Default.BookmarkAdded else Icons.Default.BookmarkAdd, if (saved) "Saved" else "Save") { open = true }
                 }
+                item { Chip(Icons.Default.AutoAwesome, "Ask") { onSheet("ask") } }
                 item { Chip(Icons.Default.HighQuality, PlayerHolder.selected.value?.label ?: "Quality") { onSheet("quality") } }
                 item { Chip(Icons.Default.Speed, "${PlayerHolder.player.playbackParameters.speed}x") { onSheet("speed") } }
                 item { Chip(Icons.Default.Headphones, if (audioOnly) "Audio only ✓" else "Audio only") { PlayerHolder.setAudioOnly(!audioOnly) } }

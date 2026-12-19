@@ -1,6 +1,6 @@
 {
-  "version": "4.0",
-  "size": 28154115,
-  "notes": "\u2022 Light, Dark or System theme (Settings \u2192 Appearance)\n\u2022 Player timers all use one size and style",
+  "version": "4.1",
+  "size": 28169171,
+  "notes": "\u2022 Ask this video: find where something is said and jump to it, or ask Claude\n\u2022 Current chapter shown beside the timer\n\u2022 Sleep timer fades out gently over the last minute\n\u2022 Continue watching row on Home",
   "apk": "releases/PureTube.apk"
 }

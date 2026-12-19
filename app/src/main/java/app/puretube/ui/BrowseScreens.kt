@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -76,7 +78,7 @@ fun HomeScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onSearc
             listOf("Following", "For you").forEachIndexed { i, label -> PillChip(label, mode == i) { mode = i; HomeMode.value = i } }
         }
         if (mode == 1) { RecommendedList(onPlay, onChannel); return@Column }
-        if (subs.isEmpty()) { WelcomeHero(onSearch, onSignIn); return@Column }
+        if (subs.isEmpty()) { ContinueWatching(onPlay); WelcomeHero(onSearch, onSignIn); return@Column }
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(subs, key = { it.url }) { c ->
                 val on = channelFilter == c.url
@@ -103,12 +105,50 @@ fun HomeScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onSearc
         val feedState = rememberLazyListState()
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refresh() } }, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = feedState, modifier = Modifier.fillMaxSize()) {
+                if (filter == "All" && channelFilter == null) item(key = "continue") { ContinueWatching(onPlay) }
                 if (shown.isEmpty() && !refreshing) item { Centered("Nothing here", "Pull down to refresh.") }
                 items(shown, key = { it.url }) { v ->
                     Box(Modifier.animateItem()) { VideoCard(v, { onPlay(v) }, v.channelUrl?.let { u -> { onChannel(u) } }) }
                 }
             }
             BackToTop(feedState, "home")
+        }
+    }
+}
+
+/** Videos left part-way through, newest first; tap to pick up where you stopped, long-press to clear. */
+@Composable
+private fun ContinueWatching(onPlay: (VideoItem) -> Unit) {
+    val history by Store.history.collectAsState()
+    var cleared by remember { mutableStateOf(setOf<String>()) }
+    val items = remember(history, cleared) {
+        history.asSequence().filter { it.url !in cleared }.mapNotNull { v ->
+            val pos = Store.position(v.url); val dur = v.durationSec * 1000
+            if (pos < 30_000 || (dur > 0 && pos > dur * 0.92) || v.isLive) null else v to pos
+        }.take(12).toList()
+    }
+    if (items.isEmpty()) return
+    Column(Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+        Text("Continue watching", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(items, key = { it.first.url }) { (v, pos) ->
+                Column(Modifier.width(200.dp).clip(RoundedCornerShape(12.dp))
+                    .combinedClickable(onClick = { onPlay(v) }, onLongClick = { Store.savePosition(v.url, 0); cleared = cleared + v.url })) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Surface2)) {
+                        coil.compose.AsyncImage(v.thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        val left = ((v.durationSec * 1000 - pos) / 60_000).coerceAtLeast(1)
+                        if (v.durationSec > 0) Text("${left} min left", color = androidx.compose.ui.graphics.Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                .background(androidx.compose.ui.graphics.Color(0xB3000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                        if (v.durationSec > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color(0x40FFFFFF))) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth((pos / 1000f / v.durationSec).coerceIn(0f, 1f)).background(Accent))
+                        }
+                    }
+                    Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
+                    Text(v.channel, maxLines = 1, color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 2.dp))
+                }
+            }
         }
     }
 }
