@@ -315,21 +315,29 @@ fun PlayerScreen(
                 }
                 if ((loading || ps.buffering) && error == null) CircularProgressIndicator(color = accentA, strokeWidth = 3.dp,
                     modifier = Modifier.align(Alignment.Center).size(52.dp))
-                error?.let { msg ->
-                    Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Couldn't play this video", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(msg, color = TextDim, fontSize = 12.sp, maxLines = 3, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = { PlayerHolder.resume() }) { Text("Retry") }
-                    }
-                }
-                AnimatedVisibility(controls || !ps.playing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+                AnimatedVisibility((controls || !ps.playing) && error == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                     Controls(fullscreen, ps, video, quality, moments, sponsors, currentMoment, accentA, accentB, info?.previewFrames?.maxByOrNull { it.frameWidth },
                         onScrub = { scrubbing = it },
                         onMinimize = onMinimize, onFullscreen = onFullscreen,
                         onSettings = { sheet = "menu" }, onQuality = { sheet = "quality" }, onShot = takeShot,
                         captions = captions, onCaptions = { captions = !captions },
                         zoom = zoom, onZoom = { zoom = !zoom })
+                }
+                // on top of everything, so Retry is never hidden behind the play button
+                error?.let { msg ->
+                    val detail by PlayerHolder.errorDetail.collectAsState()
+                    Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
+                        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Couldn't play this video", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(msg, color = Color(0xCCFFFFFF), fontSize = 13.sp, maxLines = 3, textAlign = TextAlign.Center)
+                            detail?.let { Text(it, color = Color(0x80FFFFFF), fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)) }
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(onClick = { PlayerHolder.resume() }) { Text("Retry") }
+                                OutlinedButton(onClick = { onMinimize() }) { Text("Close", color = Color.White) }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -181,12 +181,19 @@ object PlayerHolder {
             }
             override fun onPlayerError(e: PlaybackException) {
                 // Stream URLs expire; refetch once and resume where we were.
-                // Up to 3 quiet retries (fresh links each time); the count resets after a minute of good playback.
+                // Recovers by itself: fresh links first, then other ways of playing (see the routes below).
                 val v = current.value ?: return
                 val now = System.currentTimeMillis()
                 if (retriedFor != v.url || now - lastRetryAt > 60_000) { retriedFor = v.url; retries = 0 }
-                if (retries >= 3) { error.value = "Couldn't play this video (${e.errorCodeName}). Tap Retry."; return }
                 retries++; lastRetryAt = now
+                // 1st failure: same way, fresh links. After that: the next way of playing this video.
+                if (retries >= 2) {
+                    if (!advanceRoute(info.value)) {
+                        errorDetail.value = "${e.errorCodeName}: ${e.message ?: ""}".take(160)
+                        error.value = "Couldn't play this video any of the ways we tried. Tap Retry."; return
+                    }
+                    toast.tryEmit("Trying another way to play this video (${routeNames[route]})")
+                }
                 val pos = if (skipTarget >= 0 && now - skipTargetAt < 15_000) skipTarget else player.currentPosition
                 error.value = null
                 scope.launch { delay(400L * retries); load(v.url, pos, fresh = true, retried = true); player.playWhenReady = true }
@@ -311,7 +318,7 @@ object PlayerHolder {
         val v = current.value ?: return
         if (player.playerError != null || player.playbackState == Player.STATE_IDLE) {
             val pos = if (skipTarget >= 0 && System.currentTimeMillis() - skipTargetAt < 120_000) skipTarget else player.currentPosition
-            retries = 0; error.value = null
+            retries = 0; route = ROUTE_ADAPTIVE; error.value = null
             scope.launch { load(v.url, pos, fresh = true, retried = true); player.playWhenReady = true }
         } else player.play()
     }
@@ -326,7 +333,7 @@ object PlayerHolder {
         pushTrail(url)
         cancelUpNext(); upNext.value = null
         loadJob?.cancel()
-        retriedFor = null; allowed.clear(); lastSkip.value = null; clearLoop()
+        retriedFor = null; allowed.clear(); lastSkip.value = null; clearLoop(); route = ROUTE_ADAPTIVE
         skipJob?.cancel(); quickStart = false; skipDim.value = 0f; player.volume = 1f   // never carry a half-finished fade into the next video
         skipMessages.forEach { it.cancel() }; skipMessages.clear()
         loadJob = scope.launch { load(url, startMs, fresh = false, retried = false) }
@@ -397,12 +404,17 @@ object PlayerHolder {
     // ------------------------------------------------------------------ internals
     /** Each load gets a number; a load that was replaced by a newer one stays silent. */
     @Volatile private var loadGen = 0
+    /** The technical reason behind the last error, shown small under the plain message. */
+    val errorDetail = MutableStateFlow<String?>(null)
 
     private suspend fun load(url: String, startMs: Long, fresh: Boolean, retried: Boolean) {
         val gen = ++loadGen
-        loading.value = true; error.value = null
+        loading.value = true; error.value = null; errorDetail.value = null
         try {
-            val inf = Yt.stream(url, fresh)
+            // one quiet retry with fresh data before giving up (brief network or YouTube hiccups)
+            val inf = try { Yt.stream(url, fresh) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                kotlinx.coroutines.delay(1500); if (gen != loadGen) return; Yt.stream(url, true)
+            }
             val vid = Yt.infoToVideo(inf)
             if (!retried) {
                 info.value = inf; current.value = vid
@@ -442,7 +454,7 @@ object PlayerHolder {
                 player.setMediaItem(MediaItem.Builder().setUri(d.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(d.title).setArtist(d.channel).build()).build(),
                     Store.position(d.url))
                 player.prepare(); player.play()
-            } else error.value = friendlyError(e)
+            } else { errorDetail.value = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(160); error.value = friendlyError(e) }
         } finally {
             if (gen == loadGen) loading.value = false
         }
@@ -480,6 +492,29 @@ object PlayerHolder {
             .setArtworkUri(Yt.bestImage(inf.thumbnails)?.let(Uri::parse)).build())
         .build()
 
+    // ---- playback routes: if one way of playing fails, the next is tried automatically ----
+    private const val ROUTE_ADAPTIVE = 0   // separate video + audio (all qualities)
+    private const val ROUTE_MUXED = 1      // single combined stream (usually 360p)
+    private const val ROUTE_HLS = 2        // HLS playlist, when YouTube offers one
+    private const val ROUTE_AUDIO = 3      // sound only, last resort
+    @Volatile private var route = ROUTE_ADAPTIVE
+    private val routeNames = arrayOf("standard", "combined 360p", "HLS", "audio only")
+
+    private fun routeAvailable(r: Int, inf: StreamInfo?): Boolean = inf != null && when (r) {
+        ROUTE_ADAPTIVE -> inf.videoOnlyStreams.isNotEmpty() && inf.audioStreams.isNotEmpty()
+        ROUTE_MUXED -> inf.videoStreams.any { it.isUrl }
+        ROUTE_HLS -> !inf.hlsUrl.isNullOrEmpty()
+        ROUTE_AUDIO -> inf.audioStreams.isNotEmpty()
+        else -> false
+    }
+    /** Moves to the next route this video offers; false when none are left. */
+    private fun advanceRoute(inf: StreamInfo?): Boolean {
+        var r = route + 1
+        while (r <= ROUTE_AUDIO && !routeAvailable(r, inf)) r++
+        if (r > ROUTE_AUDIO) return false
+        route = r; return true
+    }
+
     private fun buildSource(inf: StreamInfo): MediaSource {
         Downloads.forVideo(inf.url)?.let { d ->
             if (!d.audioOnly || audioOnly.value) {
@@ -501,6 +536,15 @@ object PlayerHolder {
         }
         val q = selected.value
         if (audioOnly.value && audio != null) return ytSource(audio, inf)
+        when (route) {
+            ROUTE_MUXED -> inf.videoStreams.filter { it.isUrl }.maxByOrNull { it.height }?.let {
+                return ProgressiveMediaSource.Factory(ytProgressive).createMediaSource(mediaItem(inf, it.content))
+            }
+            ROUTE_HLS -> inf.hlsUrl?.takeIf { it.isNotEmpty() }?.let {
+                return HlsMediaSource.Factory(plainHttp).createMediaSource(mediaItem(inf, it))
+            }
+            ROUTE_AUDIO -> if (audio != null) return ytSource(audio, inf)
+        }
         if (q != null && q.index >= 0 && audio != null) {
             val v = videoOnly[q.index]
             return MergingMediaSource(true, ytSource(v, inf), ytSource(audio, inf))

@@ -1,6 +1,6 @@
 {
-  "version": "4.12",
-  "size": 28553227,
-  "notes": "\u2022 No more false \"Couldn't play this video\" when switching videos or autoplaying\n\u2022 Clearer error messages when a video really can't play",
+  "version": "4.13",
+  "size": 28555319,
+  "notes": "\u2022 If a video won't play one way, PureTube now tries others automatically (combined stream, HLS, audio only)\n\u2022 Error screen sits above the controls, shows the technical reason, and has Retry and Close\n\u2022 One automatic retry before showing an error",
   "apk": "releases/PureTube.apk"
 }
