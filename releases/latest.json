@@ -1,6 +1,6 @@
 {
-  "version": "4.13",
-  "size": 28555319,
-  "notes": "\u2022 If a video won't play one way, PureTube now tries others automatically (combined stream, HLS, audio only)\n\u2022 Error screen sits above the controls, shows the technical reason, and has Retry and Close\n\u2022 One automatic retry before showing an error",
+  "version": "4.14",
+  "size": 28636807,
+  "notes": "\u2022 Updated YouTube extractor (handles YouTube's latest changes)\n\u2022 When YouTube blocks your Wi-Fi with a bot check: clear message and a \"Use mobile data instead\" button",
   "apk": "releases/PureTube.apk"
 }

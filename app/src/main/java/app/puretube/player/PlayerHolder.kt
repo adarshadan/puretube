@@ -469,6 +469,7 @@ object PlayerHolder {
             "age" in m.lowercase() && "restrict" in m.lowercase() -> "This video is age-restricted and can't be played without signing in."
             "private" in m.lowercase() -> "This video is private."
             "unavailable" in m.lowercase() || "ContentNotAvailable" in m -> "This video isn't available."
+            "NotBot" in m || "not a bot" in m.lowercase() -> "YouTube has temporarily blocked this connection (it wants a \"not a bot\" check). Try mobile data, or wait a while."
             "Sorry" in m || "HTML document" in m || "ReCaptcha" in m -> "YouTube is limiting requests right now. Wait a minute and tap Retry."
             else -> "Something went wrong loading this video. Tap Retry."
         }

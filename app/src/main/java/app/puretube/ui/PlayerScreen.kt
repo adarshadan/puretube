@@ -336,6 +336,20 @@ fun PlayerScreen(
                                 Button(onClick = { PlayerHolder.resume() }) { Text("Retry") }
                                 OutlinedButton(onClick = { onMinimize() }) { Text("Close", color = Color.White) }
                             }
+                            // YouTube blocked this Wi-Fi: offer to send PureTube's traffic over mobile data instead
+                            val blocked = (detail ?: "").contains("NotBot") || msg.contains("blocked this connection")
+                            val onCell by app.puretube.net.Connectivity.onCellular.collectAsState()
+                            if (blocked && !onCell) {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                TextButton(onClick = {
+                                    app.puretube.net.Connectivity.useMobileData { ok ->
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            if (ok) { android.widget.Toast.makeText(ctx, "Using mobile data for PureTube until you close the app", android.widget.Toast.LENGTH_LONG).show(); PlayerHolder.resume() }
+                                            else android.widget.Toast.makeText(ctx, "Mobile data isn't available", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }) { Text("Use mobile data instead", color = Accent2) }
+                            }
                         }
                     }
                 }
