@@ -319,7 +319,7 @@ fun PlayerScreen(
                         Text("Couldn't play this video", color = Color.White, fontWeight = FontWeight.Bold)
                         Text(msg, color = TextDim, fontSize = 12.sp, maxLines = 3, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { video?.let { PlayerHolder.play(it.url, PlayerHolder.player.currentPosition) } }) { Text("Retry") }
+                        Button(onClick = { PlayerHolder.resume() }) { Text("Retry") }
                     }
                 }
                 AnimatedVisibility(controls || !ps.playing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
@@ -414,7 +414,7 @@ internal fun Controls(
             MotionButton(Icons.Default.Replay10, 44, spin = -50f) { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)) }
             val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Box(Modifier.size(64.dp).pressScale(src, 0.9f).clip(CircleShape).background(Color.White)
-                .clickable(interactionSource = src, indication = null) { if (ps.ended) p.seekTo(0); if (p.isPlaying) p.pause() else p.play() },
+                .clickable(interactionSource = src, indication = null) { if (ps.ended) p.seekTo(0); if (p.isPlaying) p.pause() else PlayerHolder.resume() },
                 contentAlignment = Alignment.Center) {
                 PlayPauseIcon(ps.playing, ps.ended, Color.Black, 36)
             }

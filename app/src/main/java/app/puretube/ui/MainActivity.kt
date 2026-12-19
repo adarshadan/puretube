@@ -506,7 +506,7 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                     Text(video.channel, maxLines = 1, color = TextDim, fontSize = 12.sp)
                 }
             }
-            IconButton(onClick = { val p = PlayerHolder.player; if (p.isPlaying) p.pause() else p.play() }) {
+            IconButton(onClick = { val p = PlayerHolder.player; if (p.isPlaying) p.pause() else PlayerHolder.resume() }) {
                 PlayPauseIcon(ps.playing, ps.ended, Color.White, 24)
             }
             IconButton(onClick = { scope.launch { dragX.animateTo(900f, tween(200)); PlayerHolder.stop(); dragX.snapTo(0f) } }) { Icon(Icons.Default.Close, null) }

@@ -121,6 +121,10 @@ object PlayerHolder {
     private var videoOnly: List<VideoStream> = emptyList()
     private var loadJob: Job? = null
     private var retriedFor: String? = null
+    private var retries = 0
+    private var lastRetryAt = 0L
+    /** Where a sponsor skip was heading, so a failed skip resumes after the sponsor, not before it. */
+    private var skipTarget = -1L; private var skipTargetAt = 0L
 
     private val ytDash by lazy { YoutubeHttpDataSource.Factory().setRangeParameterEnabled(true).setRnParameterEnabled(true) }
     private val ytProgressive by lazy { YoutubeHttpDataSource.Factory().setRangeParameterEnabled(false).setRnParameterEnabled(true) }
@@ -152,6 +156,8 @@ object PlayerHolder {
         autoplayOn.value = Store.autoplay
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Play pressed from PiP, the notification or headphones on a stopped-by-error player: recover it.
+                if (playWhenReady && player.playerError != null) { scope.launch { resume() }; return }
                 if (!playWhenReady && System.currentTimeMillis() < resumeGuardUntil &&
                     reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
                     player.play()
@@ -166,12 +172,15 @@ object PlayerHolder {
             }
             override fun onPlayerError(e: PlaybackException) {
                 // Stream URLs expire; refetch once and resume where we were.
+                // Up to 3 quiet retries (fresh links each time); the count resets after a minute of good playback.
                 val v = current.value ?: return
-                if (retriedFor == v.url) { error.value = "Playback failed: ${e.errorCodeName}"; return }
-                retriedFor = v.url
-                val pos = player.currentPosition
+                val now = System.currentTimeMillis()
+                if (retriedFor != v.url || now - lastRetryAt > 60_000) { retriedFor = v.url; retries = 0 }
+                if (retries >= 3) { error.value = "Couldn't play this video (${e.errorCodeName}). Tap Retry."; return }
+                retries++; lastRetryAt = now
+                val pos = if (skipTarget >= 0 && now - skipTargetAt < 15_000) skipTarget else player.currentPosition
                 error.value = null
-                scope.launch { load(v.url, pos, fresh = true, retried = true) }
+                scope.launch { delay(400L * retries); load(v.url, pos, fresh = true, retried = true); player.playWhenReady = true }
             }
         })
         scope.launch { tick() }
@@ -233,6 +242,7 @@ object PlayerHolder {
         skipJob = scope.launch {
             val steps = 8
             for (i in 1..steps) { player.volume = vol * (1f - i / steps.toFloat()); skipDim.value = 0.55f * i / steps; delay(FADE_MS / steps) }
+            skipTarget = seg.endMs; skipTargetAt = System.currentTimeMillis()
             player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
             player.seekTo(seg.endMs)
             player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
@@ -245,6 +255,16 @@ object PlayerHolder {
             for (i in 1..10) { player.volume = vol * i / 10f; skipDim.value = 0.55f * (1f - i / 10f); delay(32) }
             player.volume = vol; skipDim.value = 0f
         }
+    }
+
+    /** Play/resume that also recovers a player that stopped on an error (e.g. after resuming from PiP). */
+    fun resume() {
+        val v = current.value ?: return
+        if (player.playerError != null || player.playbackState == Player.STATE_IDLE) {
+            val pos = if (skipTarget >= 0 && System.currentTimeMillis() - skipTargetAt < 120_000) skipTarget else player.currentPosition
+            retries = 0; error.value = null
+            scope.launch { load(v.url, pos, fresh = true, retried = true); player.playWhenReady = true }
+        } else player.play()
     }
 
     fun undoSkip() {

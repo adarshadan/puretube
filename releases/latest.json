@@ -1,6 +1,6 @@
 {
-  "version": "3.6",
-  "size": 28148175,
-  "notes": "\u2022 Smoother sponsor skipping: sound fades, picture dims softly, no stall\n\u2022 Skips no longer leave the video paused (including picture-in-picture)",
+  "version": "3.7",
+  "size": 28149431,
+  "notes": "\u2022 Playback recovers by itself if a sponsor skip or a link expiry stops it\n\u2022 Play (in the app, picture-in-picture or the notification) restarts a stopped video at the right spot\n\u2022 Smoother sponsor skipping",
   "apk": "releases/PureTube.apk"
 }
