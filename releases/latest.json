@@ -1,6 +1,6 @@
 {
-  "version": "4.9",
-  "size": 28552567,
-  "notes": "\u2022 Comments tab: likes, pinned and creator-hearted comments, replies, endless scrolling, tappable timestamps\n\u2022 Descriptions show & and other special characters properly, with tappable timestamps and links",
+  "version": "4.10",
+  "size": 28552699,
+  "notes": "\u2022 Updates now always ask before installing (no silent installs)",
   "apk": "releases/PureTube.apk"
 }

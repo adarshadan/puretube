@@ -13,8 +13,8 @@ android {
         applicationId = "app.puretube"
         minSdk = 26
         targetSdk = 35
-        versionCode = 40
-        versionName = "4.9"
+        versionCode = 41
+        versionName = "4.10"
     }
 
     signingConfigs {

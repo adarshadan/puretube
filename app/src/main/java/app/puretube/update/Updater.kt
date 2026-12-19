@@ -85,7 +85,7 @@ object Updater {
             }
             val pi = ctx.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            // Android asks you to confirm each update (no silent installs)
             val id = pi.createSession(params)
             pi.openSession(id).use { s ->
                 s.openWrite("puretube.apk", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; s.fsync(out) }
