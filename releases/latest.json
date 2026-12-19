@@ -1,6 +1,6 @@
 {
-  "version": "4.11",
-  "size": 28552463,
-  "notes": "\u2022 Dragging the progress bar no longer pushes the bar and timers up; the preview floats above it",
+  "version": "4.12",
+  "size": 28553227,
+  "notes": "\u2022 No more false \"Couldn't play this video\" when switching videos or autoplaying\n\u2022 Clearer error messages when a video really can't play",
   "apk": "releases/PureTube.apk"
 }

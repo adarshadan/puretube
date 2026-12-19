@@ -29,6 +29,7 @@ import app.puretube.data.Quality
 import app.puretube.data.SponsorSegment
 import app.puretube.data.Store
 import app.puretube.download.Downloads
+import app.puretube.net.Connectivity
 import app.puretube.data.TranscriptLine
 import app.puretube.data.VideoItem
 import app.puretube.data.Yt
@@ -394,7 +395,11 @@ object PlayerHolder {
     }
 
     // ------------------------------------------------------------------ internals
+    /** Each load gets a number; a load that was replaced by a newer one stays silent. */
+    @Volatile private var loadGen = 0
+
     private suspend fun load(url: String, startMs: Long, fresh: Boolean, retried: Boolean) {
+        val gen = ++loadGen
         loading.value = true; error.value = null
         try {
             val inf = Yt.stream(url, fresh)
@@ -425,7 +430,10 @@ object PlayerHolder {
                     if (current.value?.url == vid.url) { sponsors.value = segs; armSkips(segs) }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e                                   // replaced by a newer load (autoplay, retry, another video): not an error
         } catch (e: Exception) {
+            if (gen != loadGen) return                // an older load failing after a newer one started
             val d = Downloads.forVideo(url)
             if (d != null) {
                 // offline: play the downloaded copy
@@ -434,9 +442,23 @@ object PlayerHolder {
                 player.setMediaItem(MediaItem.Builder().setUri(d.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(d.title).setArtist(d.channel).build()).build(),
                     Store.position(d.url))
                 player.prepare(); player.play()
-            } else error.value = e.message ?: e.javaClass.simpleName
+            } else error.value = friendlyError(e)
         } finally {
-            loading.value = false
+            if (gen == loadGen) loading.value = false
+        }
+    }
+
+    /** Plain-language reason, instead of a technical exception message. */
+    private fun friendlyError(e: Exception): String {
+        val m = (e.message ?: "") + " " + e.javaClass.simpleName
+        return when {
+            !Connectivity.online.value || e is java.net.UnknownHostException -> "You're offline. Connect to the internet and tap Retry."
+            e is java.net.SocketTimeoutException -> "YouTube took too long to answer. Tap Retry."
+            "age" in m.lowercase() && "restrict" in m.lowercase() -> "This video is age-restricted and can't be played without signing in."
+            "private" in m.lowercase() -> "This video is private."
+            "unavailable" in m.lowercase() || "ContentNotAvailable" in m -> "This video isn't available."
+            "Sorry" in m || "HTML document" in m || "ReCaptcha" in m -> "YouTube is limiting requests right now. Wait a minute and tap Retry."
+            else -> "Something went wrong loading this video. Tap Retry."
         }
     }
 
