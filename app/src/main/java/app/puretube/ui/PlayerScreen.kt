@@ -556,9 +556,49 @@ private fun Details(
     var relLoading by remember(info) { mutableStateOf(false) }
     val tabs = buildList {
         if (queue.isNotEmpty()) add("Playlist")
-        add("Recommended"); add("Key moments"); add("Transcript"); add("Notes"); add("Description")
+        add("Recommended"); add("Comments"); add("Key moments"); add("Transcript"); add("Notes"); add("Description")
     }
     val tabName = tabs.getOrElse(tab) { tabs[0] }
+
+    // ---- comments: loaded the first time the tab opens, then page by page as you scroll ----
+    val pageUrl = video?.url
+    var comments by remember(pageUrl) { mutableStateOf<List<app.puretube.data.Comment>>(emptyList()) }
+    var cNext by remember(pageUrl) { mutableStateOf<org.schabi.newpipe.extractor.Page?>(null) }
+    var cLoaded by remember(pageUrl) { mutableStateOf(false) }
+    var cLoading by remember(pageUrl) { mutableStateOf(false) }
+    var cError by remember(pageUrl) { mutableStateOf<String?>(null) }
+    var cDisabled by remember(pageUrl) { mutableStateOf(false) }
+    var cTotal by remember(pageUrl) { mutableStateOf(-1) }
+    val replies = remember(pageUrl) { androidx.compose.runtime.mutableStateMapOf<String, Pair<List<app.puretube.data.Comment>, org.schabi.newpipe.extractor.Page?>>() }
+    val repliesLoading = remember(pageUrl) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val cScope = rememberCoroutineScope()
+    fun loadComments() {
+        val u = pageUrl ?: return
+        if (cLoading) return
+        cLoading = true; cError = null
+        cScope.launch {
+            runCatching { val n = cNext; if (!cLoaded || n == null) app.puretube.data.Comments.first(u) else app.puretube.data.Comments.more(u, n) }
+                .onSuccess { p ->
+                    if (!cLoaded) { comments = p.items; cTotal = p.total; cDisabled = p.disabled } else comments = comments + p.items
+                    cNext = p.next; cLoaded = true
+                }.onFailure { cError = "Couldn't load comments." }
+            cLoading = false
+        }
+    }
+    fun loadReplies(c: app.puretube.data.Comment) {
+        val u = pageUrl ?: return
+        if (repliesLoading[c.id] == true) return
+        val page = replies[c.id]?.second ?: c.replies.takeIf { replies[c.id] == null } ?: return
+        repliesLoading[c.id] = true
+        cScope.launch {
+            runCatching { app.puretube.data.Comments.more(u, page) }.onSuccess { p ->
+                replies[c.id] = (replies[c.id]?.first.orEmpty() + p.items) to p.next
+            }
+            repliesLoading.remove(c.id)
+        }
+    }
+    LaunchedEffect(tabName, pageUrl) { if (tabName == "Comments" && !cLoaded) loadComments() }
+    LoadMoreWhenNearEnd(listState, enabled = tabName == "Comments" && cLoaded && cNext != null && !cLoading) { loadComments() }
 
     val activeLine = transcript.indexOfLast { it.startMs <= ps.pos }
     LaunchedEffect(activeLine, tabName, follow) {
@@ -745,9 +785,35 @@ private fun Details(
                 }
                 if (relLoading) item { LoadMoreFooter(true, null, true) {} }
             }
+            "Comments" -> {
+                if (cDisabled) item { Centered("Comments are turned off", "The creator has disabled comments on this video.") }
+                else {
+                    if (cTotal > 0) item {
+                        Text("${formatCount(cTotal.toLong())} comments", style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+                    }
+                    if (cLoaded && comments.isEmpty() && !cLoading && cError == null) item { Centered("No comments yet", "Be the first on YouTube.") }
+                    comments.forEach { c ->
+                        item(key = "c" + c.id) {
+                            CommentRow(c, accent, onSeek = { PlayerHolder.seekTo(it) },
+                                repliesShown = replies[c.id]?.first?.isNotEmpty() == true, loadingReplies = repliesLoading[c.id] == true,
+                                onReplies = { if (replies[c.id]?.first?.isNotEmpty() == true) replies.remove(c.id) else loadReplies(c) })
+                        }
+                        replies[c.id]?.let { (rs, more) ->
+                            rs.forEach { r -> item(key = "r" + c.id + r.id) { CommentRow(r, accent, reply = true, onSeek = { PlayerHolder.seekTo(it) }) } }
+                            if (more != null) item(key = "rm" + c.id) {
+                                TextButton(onClick = { loadReplies(c) }, modifier = Modifier.padding(start = 60.dp)) {
+                                    Text(if (repliesLoading[c.id] == true) "Loading…" else "Show more replies", color = Accent)
+                                }
+                            }
+                        }
+                    }
+                    item(key = "cfoot") { LoadMoreFooter(cLoading, cError, cNext != null || !cLoaded) { loadComments() } }
+                }
+            }
             else -> item {
-                Text(description?.replace(Regex("<br\\s*/?>"), "\n")?.replace(Regex("<[^>]+>"), "") ?: "",
-                    fontSize = 14.sp, color = Color(0xFFD8D8E0), modifier = Modifier.padding(14.dp))
+                RichText(app.puretube.data.Text.fromHtml(description.orEmpty()), 14.sp, Fg.copy(alpha = 0.88f),
+                    Modifier.padding(14.dp)) { PlayerHolder.seekTo(it) }
             }
         }
         item { Spacer(Modifier.height(90.dp)) }
@@ -1061,5 +1127,40 @@ internal fun SleepSheet(close: () -> Unit) {
     SheetRow(Icons.Default.Bedtime, "End of this video", null) { PlayerHolder.setSleepAtEnd(); close() }
     listOf(5 to "5 minutes", 15 to "15 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "1 hour", 90 to "1 hour 30 minutes").forEach { (m, l) ->
         SheetRow(Icons.Default.Bedtime, l, null) { PlayerHolder.setSleepTimer(m); close() }
+    }
+}
+
+
+/** One comment (or reply): avatar, name, age, text with tappable timestamps, likes and a replies toggle. */
+@Composable
+private fun CommentRow(c: app.puretube.data.Comment, accent: Color, reply: Boolean = false, onSeek: (Long) -> Unit,
+                       repliesShown: Boolean = false, loadingReplies: Boolean = false, onReplies: () -> Unit = {}) {
+    var expanded by remember(c.id) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = if (reply) 56.dp else 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp)) {
+        Avatar(c.avatar, if (reply) 26 else 34, name = c.author)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (c.pinned) { Icon(Icons.Default.PushPin, null, tint = TextDim, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(4.dp)) }
+                Text(c.author, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (c.byUploader) accent else TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (c.time.isNotBlank()) Text("  ·  " + c.time, fontSize = 12.sp, color = TextDim, maxLines = 1)
+            }
+            Spacer(Modifier.height(2.dp))
+            Box(Modifier.clickable(interactionSource = null, indication = null) { expanded = !expanded }) {
+                RichText(c.text, 14.sp, Fg, maxLines = if (expanded) Int.MAX_VALUE else 6, onSeek = onSeek)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Icon(Icons.Default.ThumbUp, null, tint = TextDim, modifier = Modifier.size(14.dp))
+                if (c.likes > 0) Text(" " + formatCount(c.likes.toLong()), fontSize = 12.sp, color = TextDim)
+                if (c.hearted) { Spacer(Modifier.width(12.dp)); Icon(Icons.Default.Favorite, "Liked by the creator", tint = Color(0xFFEF4444), modifier = Modifier.size(14.dp)) }
+                if (!reply && c.replyCount > 0) {
+                    Spacer(Modifier.width(14.dp))
+                    Text(when { loadingReplies -> "Loading replies…"; repliesShown -> "Hide replies"; else -> "${c.replyCount} " + if (c.replyCount == 1) "reply" else "replies" },
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Accent,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onReplies).padding(horizontal = 6.dp, vertical = 4.dp))
+                }
+            }
+        }
     }
 }

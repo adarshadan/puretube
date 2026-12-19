@@ -1,6 +1,6 @@
 {
-  "version": "4.8",
-  "size": 28531763,
-  "notes": "\u2022 Downloads no longer stall at 92%: video and audio are joined directly in seconds, with progress",
+  "version": "4.9",
+  "size": 28552567,
+  "notes": "\u2022 Comments tab: likes, pinned and creator-hearted comments, replies, endless scrolling, tappable timestamps\n\u2022 Descriptions show & and other special characters properly, with tappable timestamps and links",
   "apk": "releases/PureTube.apk"
 }
