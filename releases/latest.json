@@ -1,6 +1,6 @@
 {
-  "version": "4.2",
-  "size": 28510823,
-  "notes": "\u2022 Fixes the crash when opening Ask\n\u2022 Subscribed menu: notify me of new videos, or unsubscribe\n\u2022 Previous / next video buttons always available, like back and forward",
+  "version": "4.3",
+  "size": 28519327,
+  "notes": "\u2022 Ask Claude: opens the Claude app, or offers the Play Store or claude.ai if it isn't installed",
   "apk": "releases/PureTube.apk"
 }
