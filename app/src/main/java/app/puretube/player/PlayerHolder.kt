@@ -144,7 +144,7 @@ object PlayerHolder {
         val buffer = if (Store.hifiVideo) DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 2_000, 4_000).build()
             else DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 60_000, 1_000, 2_500).build()
         player = ExoPlayer.Builder(app, renderers)
-            .setLoadControl(buffer)
+            .setLoadControl(QuickResume(buffer))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -226,7 +226,15 @@ object PlayerHolder {
         }
     }
 
-    private const val FADE_MS = 280L
+    private const val FADE_MS = 450L
+    /** True for a moment after a sponsor skip: playback restarts as soon as a little video is ready. */
+    @Volatile var quickStart = false
+
+    /** Normal buffering rules, except right after a skip, when 0.35 s of video is enough to carry on. */
+    private class QuickResume(private val base: androidx.media3.exoplayer.LoadControl) : androidx.media3.exoplayer.LoadControl by base {
+        override fun shouldStartPlayback(p: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
+            (quickStart && p.bufferedDurationUs >= 350_000) || base.shouldStartPlayback(p)
+    }
     /** Brief dim of the picture during a skip (0 = none, 1 = fully dark); the player screen draws it. */
     val skipDim = MutableStateFlow(0f)
     private var skipJob: Job? = null
@@ -240,8 +248,12 @@ object PlayerHolder {
         val vol = player.volume.takeIf { it > 0f } ?: 1f
         skipJob?.cancel()
         skipJob = scope.launch {
-            val steps = 8
-            for (i in 1..steps) { player.volume = vol * (1f - i / steps.toFloat()); skipDim.value = 0.55f * i / steps; delay(FADE_MS / steps) }
+            val steps = 15
+            for (i in 1..steps) {                         // eased fade: quiet before the sponsor's first word
+                val t = i / steps.toFloat(); val e = t * t * (3 - 2 * t)
+                player.volume = vol * (1f - e); skipDim.value = 0.35f * e; delay(FADE_MS / steps)
+            }
+            quickStart = true
             skipTarget = seg.endMs; skipTargetAt = System.currentTimeMillis()
             player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
             player.seekTo(seg.endMs)
@@ -252,7 +264,11 @@ object PlayerHolder {
             var waited = 0
             while (player.playbackState == Player.STATE_BUFFERING && waited < 3000) { delay(50); waited += 50 }
             if (wasPlaying && !player.playWhenReady) player.play()
-            for (i in 1..10) { player.volume = vol * i / 10f; skipDim.value = 0.55f * (1f - i / 10f); delay(32) }
+            quickStart = false
+            for (i in 1..20) {                            // gentle fade back in over ~0.6 s
+                val t = i / 20f; val e = t * t * (3 - 2 * t)
+                player.volume = vol * e; skipDim.value = 0.35f * (1f - e); delay(30)
+            }
             player.volume = vol; skipDim.value = 0f
         }
     }
@@ -277,6 +293,7 @@ object PlayerHolder {
         cancelUpNext(); upNext.value = null
         loadJob?.cancel()
         retriedFor = null; allowed.clear(); lastSkip.value = null; clearLoop()
+        skipJob?.cancel(); quickStart = false; skipDim.value = 0f; player.volume = 1f   // never carry a half-finished fade into the next video
         skipMessages.forEach { it.cancel() }; skipMessages.clear()
         loadJob = scope.launch { load(url, startMs, fresh = false, retried = false) }
     }
@@ -480,8 +497,22 @@ object PlayerHolder {
         else -> true
     }
 
+    private val TIERS = intArrayOf(144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
+    /**
+     * The standard quality name YouTube shows (1080p, 1440p…). Videos that aren't 16:9, such as 1920×960,
+     * otherwise come out as odd sizes like "960p"; YouTube's own label for the stream is used first,
+     * then the long side of the picture decides the tier.
+     */
+    internal fun tierOf(v: VideoStream): Int {
+        Regex("""^(\d{3,4})p""").find(v.getResolution() ?: "")?.groupValues?.get(1)?.toIntOrNull()?.let { if (it in TIERS) return it }
+        val w = v.width.coerceAtLeast(0); val h = v.height.coerceAtLeast(0)
+        val long = maxOf(w, h); val short = minOf(w, h)
+        val eq = maxOf(short, long * 9 / 16)          // height of the 16:9 frame this picture fills
+        return TIERS.minByOrNull { kotlin.math.abs(it - eq) } ?: h
+    }
+
     private fun buildQualities(list: List<VideoStream>): List<Quality> {
-        val byRes = list.withIndex().groupBy { it.value.height to it.value.fps.coerceAtLeast(30).let { f -> if (f > 30) 60 else 30 } }
+        val byRes = list.withIndex().groupBy { tierOf(it.value) to it.value.fps.coerceAtLeast(30).let { f -> if (f > 30) 60 else 30 } }
         val all = byRes.mapNotNull { (key, group) ->
             val (h, fps) = key
             val ok = group.filter { supported(codecFamily(it.value.codec)) }

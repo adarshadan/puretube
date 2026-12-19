@@ -1,5 +1,6 @@
 package app.puretube.download
 
+import app.puretube.player.PlayerHolder
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -92,7 +93,7 @@ object Downloads {
         val out = ArrayList<DlOption>()
         // video: per height, prefer H.264 (plays everywhere), else VP9/AV1; paired with AAC audio in an MP4
         info.videoOnlyStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .groupBy { it.height }.toSortedMap(compareByDescending { it }).forEach { (h, list) ->
+            .groupBy { PlayerHolder.tierOf(it) }.toSortedMap(compareByDescending { it }).forEach { (h, list) ->
                 val v = list.sortedWith(compareBy<VideoStream> { if ((it.codec ?: "").startsWith("avc")) 0 else 1 }.thenByDescending { it.fps }).first()
                 val a = m4a ?: return@forEach
                 val bytes = (v.bitrate.toLong() * dur / 8) + (kb(a) * 1000L * dur / 8)

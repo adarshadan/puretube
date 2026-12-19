@@ -1,6 +1,6 @@
 {
-  "version": "3.7",
-  "size": 28149431,
-  "notes": "\u2022 Playback recovers by itself if a sponsor skip or a link expiry stops it\n\u2022 Play (in the app, picture-in-picture or the notification) restarts a stopped video at the right spot\n\u2022 Smoother sponsor skipping",
+  "version": "3.8",
+  "size": 28150195,
+  "notes": "\u2022 Standard quality names (1080p, 1440p\u2026) for videos that aren't 16:9\n\u2022 Smoother sponsor skips: gentler fades and a much shorter pause",
   "apk": "releases/PureTube.apk"
 }
