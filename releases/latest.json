@@ -1,6 +1,6 @@
 {
-  "version": "4.10",
-  "size": 28552699,
-  "notes": "\u2022 Updates now always ask before installing (no silent installs)",
+  "version": "4.11",
+  "size": 28552463,
+  "notes": "\u2022 Dragging the progress bar no longer pushes the bar and timers up; the preview floats above it",
   "apk": "releases/PureTube.apk"
 }

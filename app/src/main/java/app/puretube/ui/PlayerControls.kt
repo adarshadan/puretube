@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -110,7 +111,11 @@ fun FancyProgressBar(
             val bubbleW = with(density) { 168.dp.toPx() }
             val x = (df * widthPx - bubbleW / 2).coerceIn(0f, (widthPx - bubbleW).coerceAtLeast(0f))
             Column(
-                Modifier.offset { IntOffset(x.roundToInt(), with(density) { (-142).dp.roundToPx() }) }.width(168.dp),
+                // floats above the bar without taking up space, so nothing around it moves while you drag
+                Modifier.layout { m, _ ->
+                    val p = m.measure(androidx.compose.ui.unit.Constraints())
+                    layout(0, 0) { p.place(x.roundToInt(), with(density) { (-142).dp.roundToPx() }) }
+                }.width(168.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 StoryboardFrame(frameset, t, Modifier.width(168.dp).height(94.dp)
