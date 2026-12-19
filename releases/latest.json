@@ -1,6 +1,6 @@
 {
-  "version": "3.5",
-  "size": 28147183,
-  "notes": "\u2022 Faster search suggestions as you type\n\u2022 Keyboard closes when a search starts or you scroll results\n\u2022 Online / offline banner",
+  "version": "3.6",
+  "size": 28148175,
+  "notes": "\u2022 Smoother sponsor skipping: sound fades, picture dims softly, no stall\n\u2022 Skips no longer leave the video paused (including picture-in-picture)",
   "apk": "releases/PureTube.apk"
 }

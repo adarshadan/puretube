@@ -151,6 +151,12 @@ object PlayerHolder {
         player.skipSilenceEnabled = Store.skipSilence
         autoplayOn.value = Store.autoplay
         player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && System.currentTimeMillis() < resumeGuardUntil &&
+                    reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                    player.play()
+                }
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
                     val q = queue.value; val i = queueIndex.value
@@ -191,6 +197,8 @@ object PlayerHolder {
     fun previous() { val i = queueIndex.value; if (i > 0) { queueIndex.value = i - 1; startLoad(queue.value[i - 1].url, 0) } }
 
     private val skipMessages = ArrayList<androidx.media3.exoplayer.PlayerMessage>()
+    /** Just after a skip, any pause that the user didn't ask for is undone. */
+    private var resumeGuardUntil = 0L
 
     /**
      * Schedules one exact skip per segment at its start time. ExoPlayer fires these only when
@@ -200,12 +208,42 @@ object PlayerHolder {
         skipMessages.forEach { it.cancel() }; skipMessages.clear()
         val durMs = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         segs.filter { it.endMs - it.startMs in 2_000..600_000 && it.endMs < durMs - 1_000 }.forEach { seg ->
+            // fire a moment early so the sound can fade out before the sponsor starts
             skipMessages += player.createMessage { _, _ ->
                 if (seg.startMs in allowed || !Store.sponsorBlock) return@createMessage
                 allowed += seg.startMs
-                player.seekTo(seg.endMs)
-                lastSkip.value = seg
-            }.setLooper(android.os.Looper.getMainLooper()).setPosition(seg.startMs).setDeleteAfterDelivery(true).send()
+                smoothSkip(seg)
+            }.setLooper(android.os.Looper.getMainLooper()).setPosition((seg.startMs - FADE_MS).coerceAtLeast(0)).setDeleteAfterDelivery(true).send()
+        }
+    }
+
+    private const val FADE_MS = 280L
+    /** Brief dim of the picture during a skip (0 = none, 1 = fully dark); the player screen draws it. */
+    val skipDim = MutableStateFlow(0f)
+    private var skipJob: Job? = null
+
+    /**
+     * A gentle skip: sound fades out, the picture dims softly, the jump lands on the nearest keyframe
+     * (no stall decoding to an exact frame), then sound and picture fade back in. Playback never ends up paused.
+     */
+    private fun smoothSkip(seg: SponsorSegment) {
+        val wasPlaying = player.playWhenReady
+        val vol = player.volume.takeIf { it > 0f } ?: 1f
+        skipJob?.cancel()
+        skipJob = scope.launch {
+            val steps = 8
+            for (i in 1..steps) { player.volume = vol * (1f - i / steps.toFloat()); skipDim.value = 0.55f * i / steps; delay(FADE_MS / steps) }
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            player.seekTo(seg.endMs)
+            player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
+            lastSkip.value = seg
+            if (wasPlaying) { player.playWhenReady = true; resumeGuardUntil = System.currentTimeMillis() + 4000 }
+            // wait (briefly) until the new spot is ready, then fade back in
+            var waited = 0
+            while (player.playbackState == Player.STATE_BUFFERING && waited < 3000) { delay(50); waited += 50 }
+            if (wasPlaying && !player.playWhenReady) player.play()
+            for (i in 1..10) { player.volume = vol * i / 10f; skipDim.value = 0.55f * (1f - i / 10f); delay(32) }
+            player.volume = vol; skipDim.value = 0f
         }
     }
 

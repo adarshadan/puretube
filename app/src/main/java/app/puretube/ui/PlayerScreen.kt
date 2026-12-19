@@ -220,6 +220,9 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxSize().background(Color.Black))
                 }
             }
+            // soft dim while a sponsor section is skipped (also in picture-in-picture)
+            val dim by PlayerHolder.skipDim.collectAsState()
+            if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
             val audioOnlyNow by PlayerHolder.audioOnly.collectAsState()
             val audioLabel by PlayerHolder.audioLabel.collectAsState()
             if (audioOnlyNow) AudioVisualizer(video?.thumbnail, accentA, accentB,
@@ -297,7 +300,7 @@ fun PlayerScreen(
                             .background(Color(0xB3000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
                 }
                 val skip by PlayerHolder.lastSkip.collectAsState()
-                LaunchedEffect(skip) { if (skip != null) { delay(7000); PlayerHolder.lastSkip.value = null } }
+                LaunchedEffect(skip) { if (skip != null) { delay(4500); PlayerHolder.lastSkip.value = null } }
                 skip?.let {
                     Row(Modifier.align(Alignment.TopCenter).padding(top = 48.dp).clip(RoundedCornerShape(50)).background(Color(0xCC000000))
                         .padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
