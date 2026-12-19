@@ -359,6 +359,7 @@ fun PlayerScreen(
                 "sleep" -> SleepSheet { sheet = null }
                 "clip" -> ClipSheet(info, ps.pos, ps.dur, accentA) { sheet = null }
                 "loop" -> LoopSheet(moments, ps.dur, accentA) { sheet = null }
+                "download" -> DownloadSheet(video, info) { sheet = null }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -612,6 +613,18 @@ private fun Details(
                     var ss by remember { mutableStateOf(Store.skipSilence) }
                     Chip(Icons.Default.FastForward, if (ss) "Skip silence ✓" else "Skip silence") { ss = !ss; PlayerHolder.setSkipSilence(ss) }
                 }
+                item {
+                    val dls by app.puretube.download.Downloads.done.collectAsState()
+                    val job by app.puretube.download.Downloads.active.collectAsState()
+                    val have = dls.firstOrNull { it.url == Yt.normalize(v.url) }
+                    val mine = job?.takeIf { it.title == v.title }
+                    Chip(if (have != null) Icons.Default.DownloadDone else Icons.Default.Download,
+                        when { mine != null -> "Downloading ${mine.percent}%"; have != null -> "Downloaded · ${have.label}"; else -> "Download" }) {
+                        val inf = info ?: return@Chip
+                        val pick = app.puretube.download.Downloads.preferred(app.puretube.download.Downloads.options(inf))
+                        if (pick != null && have == null) app.puretube.download.Downloads.enqueue(ctx, v, pick) else onSheet("download")
+                    }
+                }
                 item { Chip(Icons.Default.PhotoCamera, "Screenshot") { onShot() } }
                 item {
                     val prog by app.puretube.player.Capture.clipProgress.collectAsState()
@@ -855,6 +868,37 @@ private fun SpeedSheet(accent: Color) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { v ->
                 FilterChip(s == v, { s = v; PlayerHolder.setSpeed(v) }, label = { Text("${v}x") })
+            }
+        }
+    }
+}
+
+/** Choose a download quality. Sizes are estimates. */
+@Composable
+private fun DownloadSheet(v: VideoItem?, info: org.schabi.newpipe.extractor.stream.StreamInfo?, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val opts = remember(info) { info?.let { app.puretube.download.Downloads.options(it) } ?: emptyList() }
+    val have = app.puretube.download.Downloads.done.collectAsState().value.filter { it.url == Yt.normalize(v?.url ?: "") }
+    fun size(b: Long) = if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else "%.0f MB".format(b / 1e6)
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        Text("Download", style = MaterialTheme.typography.titleLarge)
+        Text("Saved to Movies/PureTube (video) or Music/PureTube (audio) and playable here offline.", color = TextDim, fontSize = 12.sp)
+        have.forEach { d ->
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.DownloadDone, null, tint = SponsorGreen); Spacer(Modifier.width(8.dp))
+                Text("Downloaded · ${d.label} · ${size(d.bytes)}", Modifier.weight(1f))
+                TextButton(onClick = { app.puretube.download.Downloads.remove(d) }) { Text("Delete") }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (opts.isEmpty()) Text("No downloadable formats for this video.", color = TextDim)
+        opts.forEach { o ->
+            Row(Modifier.fillMaxWidth().clickable { if (v != null) app.puretube.download.Downloads.enqueue(ctx, v, o); close() }
+                .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (o.height == 0) Icons.Default.MusicNote else Icons.Default.Movie, null, tint = TextDim)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) { Text(o.label, fontWeight = FontWeight.SemiBold); Text(o.detail, fontSize = 12.sp, color = TextDim) }
+                Text("~" + size(o.bytes), color = TextDim, fontSize = 13.sp)
             }
         }
     }

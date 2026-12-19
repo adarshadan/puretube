@@ -1,6 +1,6 @@
 {
-  "version": "3.2",
-  "size": 28080047,
-  "notes": "\u2022 Use from anywhere: connect Claude on your phone, claude.ai or any computer through a secure link (Settings \u2192 Claude connection)",
+  "version": "3.3",
+  "size": 28102019,
+  "notes": "\u2022 Downloads: pick a quality (144p to 4K, or audio only), or set a default in Settings \u2192 Downloads\n\u2022 Downloads play offline and appear in Library \u2192 Downloads",
   "apk": "releases/PureTube.apk"
 }

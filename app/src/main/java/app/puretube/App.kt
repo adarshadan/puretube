@@ -41,6 +41,7 @@ class App : Application() {
         NewPipe.init(Downloader.instance)
         applyRegion()
         PlayerHolder.init(this)
+        app.puretube.download.Downloads.init(this)
         if (Store.mcpEnabled) runCatching { McpService.start(this) }
     }
 }

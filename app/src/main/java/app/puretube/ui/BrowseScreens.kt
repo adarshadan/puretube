@@ -514,30 +514,31 @@ fun LibraryScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onPl
         val liked by Store.liked.collectAsState()
         val later by Store.later.collectAsState()
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val tabs = listOf("History", "Liked videos", "Watch later", "Playlists", "Subscriptions", "Notes")
+            val tabs = listOf("History", "Downloads", "Liked videos", "Watch later", "Playlists", "Subscriptions", "Notes")
             items(tabs.size) { i -> PillChip(tabs[i], tab == i) { tab = i } }
         }
         val libState = rememberLazyListState()
         LaunchedEffect(tab) { libState.scrollToItem(0) }
         Box(Modifier.fillMaxSize()) {
         val noted by Store.noted.collectAsState()
-        if (tab == 5) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
+        if (tab == 1) DownloadsList(onPlay)
+        else if (tab == 6) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
             if (noted.isEmpty()) item { Centered("No notes yet", "Open the Notes tab under any video to write notes with timestamps.") }
             items(noted, key = { "n" + it.url }) { v -> Box(Modifier.animateItem()) { VideoCard(v, { onPlay(v) }) } }
-        } else if (tab == 1 || tab == 2) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
-            val list = if (tab == 1) liked else later
+        } else if (tab == 2 || tab == 3) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
+            val list = if (tab == 2) liked else later
             if (list.isEmpty()) item {
-                Centered(if (tab == 1) "No liked videos yet" else "Nothing saved for later",
-                    if (tab == 1) "Tap Like under any video." else "Tap Save under any video.")
+                Centered(if (tab == 2) "No liked videos yet" else "Nothing saved for later",
+                    if (tab == 2) "Tap Like under any video." else "Tap Save under any video.")
             } else item {
                 Text("${list.size} videos", color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GradientButton("Play all", Icons.Default.PlayArrow) { PlayerHolder.playQueue(if (tab == 1) "Liked videos" else "Watch later", list) }
-                    GhostButton("Shuffle", Icons.Default.Shuffle) { PlayerHolder.playQueue(if (tab == 1) "Liked videos" else "Watch later", list, 0, true) }
+                    GradientButton("Play all", Icons.Default.PlayArrow) { PlayerHolder.playQueue(if (tab == 2) "Liked videos" else "Watch later", list) }
+                    GhostButton("Shuffle", Icons.Default.Shuffle) { PlayerHolder.playQueue(if (tab == 2) "Liked videos" else "Watch later", list, 0, true) }
                 }
             }
             items(list, key = { "l" + it.url }) { v -> Box(Modifier.animateItem()) { VideoCard(v, { onPlay(v) }) } }
-        } else if (tab == 4) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
+        } else if (tab == 5) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
             item {
                 Text("${subs.size} channels", color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
             }
@@ -553,7 +554,7 @@ fun LibraryScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onPl
                     IconButton(onClick = { Store.unsubscribe(c.url) }) { Icon(Icons.Default.RemoveCircleOutline, null, tint = TextDim) }
                 }
             }
-        } else if (tab == 3) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
+        } else if (tab == 4) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
             if (saved.isEmpty()) item { Centered("No saved playlists", "Open any playlist and tap the bookmark to keep it here.") }
             items(saved, key = { it.url }) { p -> PlaylistRow(p) { onPlaylist(p.url) } }
         } else LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {
@@ -563,6 +564,43 @@ fun LibraryScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onPl
             items(history, key = { it.url }) { v -> VideoCard(v, { onPlay(v) }) }
         }
         BackToTop(libState, "library")
+        }
+    }
+}
+
+/** Downloaded videos and audio, playable offline; shows the download in progress at the top. */
+@Composable
+private fun DownloadsList(onPlay: (VideoItem) -> Unit) {
+    val dls by app.puretube.download.Downloads.done.collectAsState()
+    val job by app.puretube.download.Downloads.active.collectAsState()
+    val queued by app.puretube.download.Downloads.pending.collectAsState()
+    fun size(b: Long) = if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else "%.0f MB".format(b / 1e6)
+    LazyColumn(Modifier.fillMaxSize()) {
+        job?.let { j -> item {
+            Column(Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface1).padding(14.dp)) {
+                Text(j.title, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                Text("${j.stage} · ${j.label} · ${j.percent}%" + if (queued > 1) " · ${queued - 1} queued" else "", fontSize = 12.sp, color = TextDim)
+                LinearProgressIndicator(progress = { j.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        } }
+        if (dls.isEmpty() && job == null) item { Centered("No downloads yet", "Tap Download under any video. You can set a default quality in Settings → Downloads.") }
+        items(dls, key = { it.uri }) { d ->
+            Row(Modifier.fillMaxWidth().clickable {
+                onPlay(VideoItem(d.url, d.title, d.channel, null, d.thumb, d.durationSec, -1, null))
+                if (d.audioOnly) PlayerHolder.setAudioOnly(true)
+            }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    AsyncImage(d.thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(10.dp)).background(Surface2))
+                    Icon(if (d.audioOnly) Icons.Default.MusicNote else Icons.Default.DownloadDone, null, tint = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(18.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(d.title, maxLines = 2, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text("${d.channel} · ${d.label} · ${size(d.bytes)}", fontSize = 12.sp, color = TextDim, maxLines = 1)
+                }
+                IconButton(onClick = { app.puretube.download.Downloads.remove(d) }) { Icon(Icons.Default.DeleteOutline, "Delete", tint = TextDim) }
+            }
         }
     }
 }
@@ -607,6 +645,8 @@ fun SettingsScreen(onSignIn: () -> Unit = {}, onAddAccount: () -> Unit = {}) {
             var ss by remember { mutableStateOf(Store.skipSilence) }
             Toggle("Skip silence", "Speeds through pauses in talks, lectures and podcasts; speech stays at normal speed", ss) { ss = it; PlayerHolder.setSkipSilence(it) }
         }
+        item { Section("Downloads") }
+        item { DownloadSettings() }
         item { Section("Focus") }
         item { FocusCard() }
         item {
@@ -760,6 +800,23 @@ private fun RegionPicker() {
                 }
             }, confirmButton = { TextButton(onClick = { pick = null }) { Text("Close") } })
     }
+}
+
+@Composable
+private fun DownloadSettings() {
+    var q by remember { mutableStateOf(app.puretube.download.Downloads.defaultQuality) }
+    var wifi by remember { mutableStateOf(app.puretube.download.Downloads.wifiOnly) }
+    var open by remember { mutableStateOf(false) }
+    val opts = listOf("ask" to "Ask every time", "2160" to "Up to 4K", "1440" to "Up to 1440p", "1080" to "Up to 1080p",
+        "720" to "Up to 720p", "480" to "Up to 480p", "360" to "Up to 360p (smallest)", "audio" to "Audio only")
+    Row(Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(Modifier.weight(1f)) { Text("Download quality"); Text("Used when you tap Download", fontSize = 12.sp, color = TextDim) }
+        Text(opts.first { it.first == q }.second, color = Accent, fontWeight = FontWeight.SemiBold)
+        DropdownMenu(open, { open = false }) {
+            opts.forEach { (k, l) -> DropdownMenuItem(text = { Text(l) }, onClick = { q = k; app.puretube.download.Downloads.defaultQuality = k; open = false }) }
+        }
+    }
+    Toggle("Download on Wi-Fi only", "Saves mobile data", wifi) { wifi = it; app.puretube.download.Downloads.wifiOnly = it }
 }
 
 /** Daily watching limit and a summary of the last 7 days. */

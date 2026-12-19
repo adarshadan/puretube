@@ -27,6 +27,7 @@ import app.puretube.data.KeyMoment
 import app.puretube.data.Quality
 import app.puretube.data.SponsorSegment
 import app.puretube.data.Store
+import app.puretube.download.Downloads
 import app.puretube.data.TranscriptLine
 import app.puretube.data.VideoItem
 import app.puretube.data.Yt
@@ -307,7 +308,15 @@ object PlayerHolder {
                 }
             }
         } catch (e: Exception) {
-            error.value = e.message ?: e.javaClass.simpleName
+            val d = Downloads.forVideo(url)
+            if (d != null) {
+                // offline: play the downloaded copy
+                current.value = VideoItem(d.url, d.title, d.channel, null, d.thumb, d.durationSec, -1, null)
+                info.value = null; qualities.value = emptyList(); audioLabel.value = "Offline · ${d.label}"
+                player.setMediaItem(MediaItem.Builder().setUri(d.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(d.title).setArtist(d.channel).build()).build(),
+                    Store.position(d.url))
+                player.prepare(); player.play()
+            } else error.value = e.message ?: e.javaClass.simpleName
         } finally {
             loading.value = false
         }
@@ -332,6 +341,13 @@ object PlayerHolder {
         .build()
 
     private fun buildSource(inf: StreamInfo): MediaSource {
+        Downloads.forVideo(inf.url)?.let { d ->
+            if (!d.audioOnly || audioOnly.value) {
+                audioLabel.value = "Downloaded · ${d.label}"
+                return ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(app))
+                    .createMediaSource(mediaItem(inf, d.uri))
+            }
+        }
         if (inf.streamType == StreamType.LIVE_STREAM || inf.streamType == StreamType.AUDIO_LIVE_STREAM) {
             val hls = inf.hlsUrl
             require(!hls.isNullOrEmpty()) { "Live stream has no HLS url" }

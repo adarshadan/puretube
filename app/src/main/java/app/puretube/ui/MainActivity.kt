@@ -225,6 +225,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             PlayerHolder.openPlayer.collect { if (nav.currentDestination?.route != "player") nav.navigate("player") { launchSingleTop = true } }
         }
+        LaunchedEffect(Unit) { app.puretube.download.Downloads.message.collect { m ->
+            if (m != null) { Toast.makeText(this@MainActivity, m, Toast.LENGTH_SHORT).show(); app.puretube.download.Downloads.message.value = null } } }
         LaunchedEffect(Unit) { PlayerHolder.toast.collect { if (nav.currentDestination?.route != "player") Toast.makeText(this@MainActivity, it, Toast.LENGTH_SHORT).show() } }
 
         val play: (VideoItem) -> Unit = { PlayerHolder.play(it.url) }
