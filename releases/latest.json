@@ -1,6 +1,6 @@
 {
-  "version": "3.9",
-  "size": 28150467,
-  "notes": "\u2022 Fixes the app not opening in 3.8\n\u2022 Standard quality names (1080p, 1440p\u2026)\n\u2022 Smoother sponsor skips with a much shorter pause",
+  "version": "4.0",
+  "size": 28154115,
+  "notes": "\u2022 Light, Dark or System theme (Settings \u2192 Appearance)\n\u2022 Player timers all use one size and style",
   "apk": "releases/PureTube.apk"
 }

@@ -132,11 +132,11 @@ private fun VideoRow(v: VideoItem, onClick: () -> Unit, onChannel: (() -> Unit)?
 /** Primary call-to-action with the brand gradient. */
 @Composable
 fun GradientButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(Color.White)
+    Row(modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(Fg)
         .clickable(onClick = onClick).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        if (icon != null) { androidx.compose.material3.Icon(icon, null, tint = Color.Black, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
-        Text(text, color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        if (icon != null) { androidx.compose.material3.Icon(icon, null, tint = Bg, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
+        Text(text, color = Bg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
     }
 }
 
@@ -145,8 +145,8 @@ fun GradientButton(text: String, icon: androidx.compose.ui.graphics.vector.Image
 fun GhostButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(Surface2).clickable(onClick = onClick).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        if (icon != null) { androidx.compose.material3.Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
-        Text(text, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        if (icon != null) { androidx.compose.material3.Icon(icon, null, tint = Fg, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
+        Text(text, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
     }
 }
 
@@ -171,13 +171,13 @@ fun SubscribeButton(c: ChannelItem, subscribed: Boolean) {
         Text("Subscribed", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextDim)
     } else {
       val ctx = androidx.compose.ui.platform.LocalContext.current
-      Box(mod.background(Color.White).clickable {
+      Box(mod.background(Fg).clickable {
         Store.subscribe(c)
         val who = Store.currentAccount()?.name ?: "this profile"
         android.widget.Toast.makeText(ctx, "Subscribed in PureTube ($who). New videos from ${c.name} will show on your Home feed. " +
             "This doesn't change your YouTube account.", android.widget.Toast.LENGTH_LONG).show()
       }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-        Text("Subscribe", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.Black)
+        Text("Subscribe", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Bg)
       }
     }
 }
@@ -193,8 +193,8 @@ fun Centered(text: String, sub: String? = null) {
 /** Rounded filter pill: white when selected, subtle when not. Never wraps. */
 @Composable
 fun PillChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg by androidx.compose.animation.animateColorAsState(if (selected) Color.White else Surface2, androidx.compose.animation.core.tween(200), label = "pill")
-    val fg by androidx.compose.animation.animateColorAsState(if (selected) Color.Black else Color.White, androidx.compose.animation.core.tween(200), label = "pillText")
+    val bg by androidx.compose.animation.animateColorAsState(if (selected) Fg else Surface2, androidx.compose.animation.core.tween(200), label = "pill")
+    val fg by androidx.compose.animation.animateColorAsState(if (selected) Bg else Fg, androidx.compose.animation.core.tween(200), label = "pillText")
     Box(Modifier.height(34.dp).clip(RoundedCornerShape(8.dp)).background(bg)
         .clickable(onClick = onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp, fontWeight = FontWeight.Medium,

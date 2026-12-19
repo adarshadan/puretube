@@ -148,6 +148,10 @@ object Store {
     var autoRotate: Boolean
         get() = prefs.getBoolean("auto_rotate", true)
         set(v) = prefs.edit().putBoolean("auto_rotate", v).apply()
+    /** "system", "dark" or "light". */
+    var themeMode: String
+        get() = prefs.getString("theme", "system") ?: "system"
+        set(v) = prefs.edit().putString("theme", v).apply()
     var ambientMode: Boolean
         get() = prefs.getBoolean("ambient", true)
         set(v) = prefs.edit().putBoolean("ambient", v).apply()

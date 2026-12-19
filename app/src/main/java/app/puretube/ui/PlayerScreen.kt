@@ -423,29 +423,26 @@ internal fun Controls(
         }
         // bottom
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = if (fullscreen) 28.dp else 12.dp, vertical = if (fullscreen) 14.dp else 2.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                RollingClock(ps.pos, if (fullscreen) 22.sp else 16.sp, brush = Brush.horizontalGradient(listOf(a, b)))
-                // total length: same typeface, size and colours as the live timer, a little softer so "now" still stands out
-                Text(" / ", color = Color(0x99FFFFFF), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                    fontSize = if (fullscreen) 22.sp else 16.sp)
-                Text(clock(ps.dur), style = androidx.compose.ui.text.TextStyle(
-                    brush = Brush.horizontalGradient(listOf(a, b)), alpha = 0.75f, fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold, fontSize = if (fullscreen) 22.sp else 16.sp))
+            // one size and one typeface for every timer in this row: now / total, time left and end time
+            val ts = if (fullscreen) 16.sp else 14.sp
+            val timeStyle = androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(listOf(a, b)), alpha = 0.75f,
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = ts)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RollingClock(ps.pos, ts, brush = Brush.horizontalGradient(listOf(a, b)))
+                Text(" / ", color = Color(0x99FFFFFF), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = ts)
+                Text(clock(ps.dur), style = timeStyle)
                 Spacer(Modifier.width(10.dp))
                 current?.let {
                     Text("• " + it.title, color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(bottom = 2.dp))
+                        modifier = Modifier.weight(1f))
                 } ?: Spacer(Modifier.weight(1f))
                 if (fullscreen && ps.dur > 0) {
                     val speed = p.playbackParameters.speed
                     val ends = System.currentTimeMillis() + ((ps.dur - ps.pos) / speed).toLong()
-                    // time left uses the same colours and typeface as the timers
-                    Text("-" + clock(ps.dur - ps.pos), style = androidx.compose.ui.text.TextStyle(
-                        brush = Brush.horizontalGradient(listOf(a, b)), alpha = 0.75f, fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp), modifier = Modifier.padding(bottom = 3.dp))
+                    Text("-" + clock(ps.dur - ps.pos), style = timeStyle)
                     Text("  ·  ends " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ends)),
-                        color = Color(0x99FFFFFF), fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 4.dp, end = 8.dp))
+                        color = Color(0x99FFFFFF), fontSize = ts, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(end = 8.dp))
                 }
                 IconButton(onClick = { onFullscreen(!fullscreen) }, modifier = Modifier.size(36.dp)) {
                     Icon(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, null, tint = Color.White)
@@ -652,7 +649,7 @@ private fun Details(
         item {
             ScrollableTabRow(selectedTabIndex = tab.coerceIn(0, tabs.lastIndex), containerColor = Color.Transparent, edgePadding = 12.dp,
                 indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tab.coerceIn(0, tabs.lastIndex)]), color = accent) }) {
-                tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, selectedContentColor = Color.White, unselectedContentColor = TextDim,
+                tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, selectedContentColor = Fg, unselectedContentColor = TextDim,
                     text = { Text(t, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal) }) }
             }
         }
@@ -695,7 +692,7 @@ private fun Details(
                         .background(if (active) accent.copy(alpha = .16f) else Color.Transparent).padding(horizontal = 14.dp, vertical = 6.dp)) {
                         Text(clock(line.startMs), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = if (active) accent else TextDim,
                             modifier = Modifier.width(62.dp).padding(top = 2.dp))
-                        Text(line.text, fontSize = 14.sp, color = if (active) Color.White else Color(0xFFD8D8E0),
+                        Text(line.text, fontSize = 14.sp, color = if (active) Fg else Fg.copy(alpha = 0.82f),
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
@@ -821,7 +818,7 @@ fun PlaylistRow(p: PlaylistItem, onClick: () -> Unit) {
 
 @Composable
 private fun Chip(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+    Row(Modifier.clip(RoundedCornerShape(50)).background(Fg.copy(alpha = 0.12f)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(label, fontSize = 13.sp)
     }

@@ -507,11 +507,11 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                 }
             }
             IconButton(onClick = { val p = PlayerHolder.player; if (p.isPlaying) p.pause() else PlayerHolder.resume() }) {
-                PlayPauseIcon(ps.playing, ps.ended, Color.White, 24)
+                PlayPauseIcon(ps.playing, ps.ended, Fg, 24)
             }
             IconButton(onClick = { scope.launch { dragX.animateTo(900f, tween(200)); PlayerHolder.stop(); dragX.snapTo(0f) } }) { Icon(Icons.Default.Close, null) }
         }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0x22FFFFFF))) {
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Fg.copy(alpha = 0.13f))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color(0xFFEF4444)))
         }
     }
@@ -534,8 +534,8 @@ private fun SideRail(nav: NavHostController, route: String) {
                     if (r == "home") { if (!nav.popBackStack("home", false)) nav.navigate("home") { launchSingleTop = true }; return@clickable }
                     nav.navigate(r) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
                 }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (on) icons.second else icons.first, label, tint = if (on) Color.White else TextDim)
-                    Text(label, fontSize = 11.sp, color = if (on) Color.White else TextDim, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    Icon(if (on) icons.second else icons.first, label, tint = if (on) Fg else TextDim)
+                    Text(label, fontSize = 11.sp, color = if (on) Fg else TextDim, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
@@ -560,9 +560,9 @@ private fun BottomBar(nav: NavHostController, route: String) {
                     if (r == "home") { if (!nav.popBackStack("home", false)) nav.navigate("home") { launchSingleTop = true }; return@clickable }
                     nav.navigate(r) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
                 }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(if (on) icons.second else icons.first, label, tint = if (on) Color.White else TextDim, modifier = Modifier.size(24.dp))
+                    Icon(if (on) icons.second else icons.first, label, tint = if (on) Fg else TextDim, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.height(3.dp))
-                    Text(label, fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) Color.White else TextDim)
+                    Text(label, fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) Fg else TextDim)
                 }
             }
         }

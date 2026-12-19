@@ -83,7 +83,7 @@ fun HomeScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onSearc
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.width(64.dp).clickable { channelFilter = if (on) null else c.url }) {
                     Box(Modifier.clip(RoundedCornerShape(50)).background(if (on) Accent else Bg).padding(2.dp)) { Avatar(c.avatar, 52, name = c.name) }
-                    Text(c.name, fontSize = 11.sp, maxLines = 1, color = if (on) androidx.compose.ui.graphics.Color.White else TextDim)
+                    Text(c.name, fontSize = 11.sp, maxLines = 1, color = if (on) Fg else TextDim)
                 }
             }
         }
@@ -700,6 +700,20 @@ fun SettingsScreen(onSignIn: () -> Unit = {}, onAddAccount: () -> Unit = {}) {
         item { AccountsCard(onSignIn, onAddAccount) }
         item { Section("Region & language") }
         item { RegionPicker() }
+        item { Section("Appearance") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text("Theme", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (k, l) ->
+                        PillChip(l, ThemeState.mode == k) { ThemeState.set(k) }
+                    }
+                }
+                Text("System follows your phone's light or dark setting. Fullscreen video always stays dark.",
+                    color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
         item { Section("Playback") }
         item { QualityPicker("Quality on Wi-Fi", wifiQ, heights) { wifiQ = it; Store.preferredHeight = it } }
         item { QualityPicker("Quality on mobile data", mobileQ, heights) { mobileQ = it; Store.mobileHeight = it } }

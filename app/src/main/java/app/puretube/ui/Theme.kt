@@ -4,6 +4,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -15,14 +21,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.puretube.R
 
-// Calm, neutral dark palette with a single restrained accent.
-val Bg = Color(0xFF0E0E10)
-val Surface1 = Color(0xFF17171A)
-val Surface2 = Color(0xFF222226)
-val Stroke = Color(0x1AFFFFFF)
-val Accent = Color(0xFF6E8BFF)
-val Accent2 = Color(0xFF8FA4FF)
-val TextDim = Color(0xFFA1A1AA)
+/** Light or dark, decided from Settings → Appearance (System follows the phone). */
+object ThemeState {
+    var light by mutableStateOf(false)
+    var mode by mutableStateOf(app.puretube.data.Store.themeMode)
+    fun set(m: String) { mode = m; app.puretube.data.Store.themeMode = m }
+}
+private val L get() = ThemeState.light
+
+// Calm, neutral palettes with a single restrained accent.
+val Bg get() = if (L) Color(0xFFF7F7F9) else Color(0xFF0E0E10)
+val Surface1 get() = if (L) Color(0xFFFFFFFF) else Color(0xFF17171A)
+val Surface2 get() = if (L) Color(0xFFECECF1) else Color(0xFF222226)
+val Stroke get() = if (L) Color(0x1A000000) else Color(0x1AFFFFFF)
+val Accent get() = if (L) Color(0xFF4A63E7) else Color(0xFF6E8BFF)
+val Accent2 get() = if (L) Color(0xFF6E82EE) else Color(0xFF8FA4FF)
+val TextDim get() = if (L) Color(0xFF5F5F6B) else Color(0xFFA1A1AA)
+/** Main text and icon colour on app surfaces (not over video). */
+val Fg get() = if (L) Color(0xFF111114) else Color.White
 val SponsorGreen = Color(0xFF34D399)
 val BrandGradient get() = Brush.linearGradient(listOf(Accent, Accent))
 
@@ -53,16 +69,31 @@ private val AppType = Typography(
 
 @Composable
 fun PureTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent, secondary = Accent2, background = Bg, surface = Bg,
-            surfaceVariant = Surface2, surfaceContainer = Surface1, surfaceContainerHigh = Surface2,
-            surfaceContainerLow = Surface1, surfaceContainerHighest = Surface2,
-            onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = TextDim,
-            secondaryContainer = Surface2, onSecondaryContainer = Color.White, outline = Color(0x33FFFFFF),
-            outlineVariant = Stroke, onPrimary = Color.White,
-        ),
-        typography = AppType,
-        content = content
+    val sysDark = isSystemInDarkTheme()
+    val light = when (ThemeState.mode) { "light" -> true; "dark" -> false; else -> !sysDark }
+    ThemeState.light = light
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(light) {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, view).apply {
+                isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
+            }
+        }
+    }
+    val scheme = if (light) lightColorScheme(
+        primary = Accent, secondary = Accent2, background = Bg, surface = Bg,
+        surfaceVariant = Surface2, surfaceContainer = Surface1, surfaceContainerHigh = Surface2,
+        surfaceContainerLow = Surface1, surfaceContainerHighest = Surface2,
+        onBackground = Fg, onSurface = Fg, onSurfaceVariant = TextDim,
+        secondaryContainer = Surface2, onSecondaryContainer = Fg, outline = Color(0x33000000),
+        outlineVariant = Stroke, onPrimary = Color.White,
+    ) else darkColorScheme(
+        primary = Accent, secondary = Accent2, background = Bg, surface = Bg,
+        surfaceVariant = Surface2, surfaceContainer = Surface1, surfaceContainerHigh = Surface2,
+        surfaceContainerLow = Surface1, surfaceContainerHighest = Surface2,
+        onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = TextDim,
+        secondaryContainer = Surface2, onSecondaryContainer = Color.White, outline = Color(0x33FFFFFF),
+        outlineVariant = Stroke, onPrimary = Color.White,
     )
+    MaterialTheme(colorScheme = scheme, typography = AppType, content = content)
 }
