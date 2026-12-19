@@ -1,6 +1,6 @@
 {
-  "version": "4.6",
-  "size": 28523839,
-  "notes": "\u2022 New sapphire icon: a P whose lens holds a camera aperture",
+  "version": "4.7",
+  "size": 28529119,
+  "notes": "\u2022 Downloads fixed (no more 403 errors) and much faster: parallel pieces, video and audio together",
   "apk": "releases/PureTube.apk"
 }

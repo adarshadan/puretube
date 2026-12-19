@@ -1,6 +1,7 @@
 package app.puretube.download
 
 import app.puretube.player.PlayerHolder
+import app.puretube.player.YoutubeHttpDataSource
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -38,6 +39,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.stream.AudioStream
@@ -129,22 +134,118 @@ object Downloads {
     private fun safe(n: String) = n.replace(Regex("[^\\p{L}0-9 _-]"), "").trim().take(70).ifEmpty { "video" }
 
     /** Downloads in 8 MB ranges (fast, and avoids YouTube throttling a single long request). */
-    private fun fetch(url: String, to: File, total: Long, onBytes: (Long) -> Unit) {
-        to.outputStream().use { out ->
-            var pos = 0L; val chunk = 8L * 1024 * 1024
-            while (true) {
-                val req = Request.Builder().url(url).header("User-Agent", Downloader.USER_AGENT).header("Range", "bytes=$pos-${pos + chunk - 1}").build()
-                Downloader.instance.client.newCall(req).execute().use { r ->
-                    if (r.code == 416) return
-                    if (!r.isSuccessful) error("server said ${r.code}")
-                    val body = r.body!!.byteStream(); val buf = ByteArray(64 * 1024); var got = 0L
-                    while (true) { val n = body.read(buf); if (n < 0) break; out.write(buf, 0, n); got += n; pos += n; onBytes(pos) }
-                    val full = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: total
-                    if (got == 0L || (full > 0 && pos >= full)) return
+    private fun userAgentFor(url: String): String =
+        if (org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isVisionOsStreamingUrl(url))
+            org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getVisionOsUserAgent(null)
+        else Downloader.USER_AGENT
+
+    /** A request shaped like the player's: POST, byte range in the URL, web headers for web links. */
+    private fun rangeRequest(url: String, from: Long, to: Long): Request {
+        val rb = Request.Builder().url(url + (if ('?' in url) "&" else "?") + "range=$from-$to")
+            .post(byteArrayOf(0x78, 0).toRequestBody(null))
+            // the same identity the player uses: YouTube only serves a link to the kind of client it was made for
+            .header("User-Agent", userAgentFor(url)).header("Accept-Encoding", "identity").header("TE", "trailers")
+        if (org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.isWebStreamingUrl(url)) rb.header("Origin", "https://www.youtube.com").header("Referer", "https://www.youtube.com/")
+            .header("Sec-Fetch-Dest", "empty").header("Sec-Fetch-Mode", "cors").header("Sec-Fetch-Site", "cross-site")
+        return rb.build()
+    }
+
+    /** The player's own HTTP source (range in the URL, request numbers, matching client identity). */
+    private fun playerSource() = YoutubeHttpDataSource.Factory()
+        .setRangeParameterEnabled(true).setRnParameterEnabled(true).createDataSource()
+
+    private fun readPiece(ds: androidx.media3.datasource.DataSource, url: String, from: Long, len: Long): ByteArray {
+        val spec = androidx.media3.datasource.DataSpec.Builder().setUri(url).setPosition(from).setLength(len).build()
+        try {
+            ds.open(spec)
+            val out = ByteArray(len.toInt()); var off = 0
+            while (off < out.size) { val n = ds.read(out, off, out.size - off); if (n < 0) break; off += n }
+            if (off != out.size) error("short piece")
+            return out
+        } finally { runCatching { ds.close() } }
+    }
+
+    /** Exact file size: YouTube puts it in the link (clen=…). */
+    internal fun sizeOf(url: String): Long = Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+
+    /**
+     * Fast download: the file is split into 2 MB pieces fetched 5 at a time and written in place.
+     * Requests are shaped like the player's (a plain GET with a Range header gets "403 Forbidden").
+     * On 403 the link is refreshed once for everyone and the piece is retried, up to 5 times per piece.
+     * Falls back to one-piece-at-a-time when the size isn't known.
+     */
+    internal suspend fun fetch(firstUrl: String, to: File, refresh: () -> String?, onBytes: (Long) -> Unit) = withContext(Dispatchers.IO) {
+        val size = sizeOf(firstUrl)
+        if (size <= 0) { fetchSequential(firstUrl, to, refresh, onBytes); return@withContext }
+        val piece = 2L * 1024 * 1024
+        val count = ((size + piece - 1) / piece).toInt()
+        val next = java.util.concurrent.atomic.AtomicInteger(0)
+        val done = java.util.concurrent.atomic.AtomicLong(0)
+        val url = java.util.concurrent.atomic.AtomicReference(firstUrl)
+        var urlGen = 0
+        val lock = Any()
+        @Suppress("VARIABLE_WITH_REDUNDANT_INITIALIZER") var lastError: Throwable? = null
+        java.io.RandomAccessFile(to, "rw").use { raf ->
+            raf.setLength(size)
+            val ch = raf.channel
+            coroutineScope {
+                repeat(5) {
+                    launch {
+                        val ds = playerSource()     // one per worker: the same requests the player makes
+                        while (true) {
+                            val i = next.getAndIncrement(); if (i >= count) break
+                            val from = i * piece; val until = minOf(size, from + piece) - 1
+                            var tries = 0
+                            while (true) {
+                                ensureActive()
+                                val gen = urlGen; val u = url.get()
+                                val ok = runCatching {
+                                    val bytes = readPiece(ds, u, from, until - from + 1)
+                                    ch.write(java.nio.ByteBuffer.wrap(bytes), from)
+                                    onBytes(done.addAndGet(bytes.size.toLong()))
+                                }
+                                if (ok.isFailure) lastError = ok.exceptionOrNull()
+                                if (ok.isSuccess) break
+                                if (++tries > 5) error("YouTube stopped the download (${lastError?.message?.take(60)}). Please try again in a minute.")
+                                delay(600L * tries)
+                                synchronized(lock) { if (urlGen == gen) { refresh()?.let { url.set(it) }; urlGen++ } }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+
+    /** Older one-piece-at-a-time path, for links without a known size. */
+    private fun fetchSequential(firstUrl: String, to: File, refresh: () -> String?, onBytes: (Long) -> Unit) {
+        var url = firstUrl; var failures = 0
+        to.outputStream().use { out ->
+            var pos = 0L; val chunk = 8L * 1024 * 1024
+            while (true) {
+                val got = runCatching {
+                    val ds = playerSource()
+                    try {
+                        ds.open(androidx.media3.datasource.DataSpec.Builder().setUri(url).setPosition(pos).setLength(chunk).build())
+                        val buf = ByteArray(64 * 1024); var n0 = 0L
+                        while (true) { val n = ds.read(buf, 0, buf.size); if (n < 0) break; out.write(buf, 0, n); n0 += n; pos += n; onBytes(pos) }
+                        n0
+                    } finally { runCatching { ds.close() } }
+                }.getOrElse { e ->
+                    if (e is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && e.responseCode == 416) return
+                    if (++failures > 5) error("YouTube stopped the download. Please try again in a minute.")
+                    Thread.sleep(800L * failures); refresh()?.let { url = it }; -1L
+                }
+                if (got < 0) continue
+                failures = 0
+                if (got < chunk) return
+            }
+        }
+    }
+
+    /** Asks YouTube for new stream links and picks the same option's URL. */
+    private fun freshUrl(videoUrl: String, pick: (List<DlOption>) -> String?): String? =
+        runCatching { kotlinx.coroutines.runBlocking { pick(options(Yt.stream(videoUrl, fresh = true))) } }.getOrNull()
 
     private suspend fun runJob(v: VideoItem, o: DlOption) {
         val tmp = File(app.cacheDir, "dl").apply { mkdirs() }
@@ -153,19 +254,25 @@ object Downloads {
             val opts = options(info)
             val opt = opts.firstOrNull { it.label == o.label } ?: o
             val total = opt.bytes.coerceAtLeast(1)
-            var vBytes = 0L
             active.value = DlJob(v.title, opt.label, 0, "Downloading")
             if (opt.video == null) {
                 val a = opt.audio!!
                 val webm = (a.codec ?: "").startsWith("opus")
                 val f = File(tmp, "a." + if (webm) "webm" else "m4a")
-                fetch(a.content, f, total) { b -> active.value = DlJob(v.title, opt.label, (b * 100 / total).toInt().coerceAtMost(99), "Downloading") }
+                val at = sizeOf(a.content).takeIf { it > 0 } ?: total
+                fetch(a.content, f, { freshUrl(v.url) { o2 -> o2.firstOrNull { it.label == opt.label }?.audio?.content } }) { b -> active.value = DlJob(v.title, opt.label, (b * 100 / at).toInt().coerceAtMost(99), "Downloading") }
                 val uri = publish(f, "${safe(v.title)}.${if (webm) "webm" else "m4a"}", if (webm) "audio/webm" else "audio/mp4", audio = true)
                 record(v, uri, opt, f.length(), true, info.duration)
             } else {
                 val vf = File(tmp, "v.mp4"); val af = File(tmp, "a.m4a")
-                fetch(opt.video.content, vf, total) { b -> vBytes = b; active.value = DlJob(v.title, opt.label, (b * 90 / total).toInt().coerceAtMost(89), "Downloading video") }
-                fetch(opt.audio!!.content, af, total) { b -> active.value = DlJob(v.title, opt.label, ((vBytes + b) * 90 / total).toInt().coerceAtMost(90), "Downloading audio") }
+                // video and audio download at the same time
+                val all = (sizeOf(opt.video.content) + sizeOf(opt.audio!!.content)).takeIf { sizeOf(opt.video.content) > 0 && sizeOf(opt.audio.content) > 0 } ?: total
+                val vDone = java.util.concurrent.atomic.AtomicLong(); val aDone = java.util.concurrent.atomic.AtomicLong()
+                fun report() { active.value = DlJob(v.title, opt.label, ((vDone.get() + aDone.get()) * 90 / all).toInt().coerceIn(0, 90), "Downloading") }
+                coroutineScope {
+                    launch { fetch(opt.video.content, vf, { freshUrl(v.url) { o2 -> o2.firstOrNull { it.label == opt.label }?.video?.content } }) { b -> vDone.set(b); report() } }
+                    launch { fetch(opt.audio.content, af, { freshUrl(v.url) { o2 -> o2.firstOrNull { it.label == opt.label }?.audio?.content } }) { b -> aDone.set(b); report() } }
+                }
                 active.value = DlJob(v.title, opt.label, 92, "Joining video and audio")
                 val out = File(tmp, "out.mp4"); out.delete()
                 mux(vf, af, out)
@@ -175,7 +282,7 @@ object Downloads {
             }
             message.value = "Downloaded: ${v.title}"
         } catch (e: Exception) {
-            message.value = "Download failed: ${e.message ?: e.javaClass.simpleName}"
+            message.value = "Couldn't download \"${v.title}\". " + (e.message?.takeIf { "YouTube" in it } ?: "Please check your connection and try again.")
         } finally {
             active.value = null
             tmp.listFiles()?.forEach { it.delete() }
