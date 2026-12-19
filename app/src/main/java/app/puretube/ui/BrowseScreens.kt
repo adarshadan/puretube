@@ -601,7 +601,7 @@ fun LibraryScreen(onPlay: (VideoItem) -> Unit, onChannel: (String) -> Unit, onPl
             }
             items(subs, key = { it.url }) { c ->
                 ChannelRow(c, { onChannel(c.url) }) {
-                    IconButton(onClick = { Store.unsubscribe(c.url) }) { Icon(Icons.Default.RemoveCircleOutline, null, tint = TextDim) }
+                    SubscribeButton(c, true)   // bell + unsubscribe (with confirmation)
                 }
             }
         } else if (tab == 4) LazyColumn(state = libState, modifier = Modifier.fillMaxSize()) {

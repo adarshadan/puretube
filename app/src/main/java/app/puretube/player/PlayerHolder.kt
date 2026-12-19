@@ -205,8 +205,37 @@ object PlayerHolder {
         openPlayer.tryEmit(Unit)
     }
 
-    fun next() { val i = queueIndex.value; if (i + 1 < queue.value.size) { queueIndex.value = i + 1; startLoad(queue.value[i + 1].url, 0) } }
-    fun previous() { val i = queueIndex.value; if (i > 0) { queueIndex.value = i - 1; startLoad(queue.value[i - 1].url, 0) } }
+    // ---- watch trail: like a browser's back/forward for the videos watched this session ----
+    private val trail = ArrayList<String>()
+    private var trailIdx = -1
+    private var navigating = false
+    val canPrevious = MutableStateFlow(false)
+    private fun pushTrail(url: String) {
+        if (navigating) { navigating = false; return }
+        if (trailIdx >= 0 && Yt.videoId(trail[trailIdx]) == Yt.videoId(url)) return
+        while (trail.size > trailIdx + 1) trail.removeAt(trail.size - 1)
+        trail += url; trailIdx = trail.size - 1
+        if (trail.size > 100) { trail.removeAt(0); trailIdx-- }
+        syncNav()
+    }
+    private fun syncNav() { canPrevious.value = trailIdx > 0 || queueIndex.value > 0 }
+
+    /** Next: the playlist's next video, else the one you went back from, else the best recommendation. */
+    fun next() {
+        val i = queueIndex.value
+        if (i >= 0 && i + 1 < queue.value.size) { queueIndex.value = i + 1; startLoad(queue.value[i + 1].url, 0); return }
+        if (trailIdx + 1 < trail.size) { trailIdx++; navigating = true; startLoad(trail[trailIdx], Store.position(trail[trailIdx]).takeIf { it > 0 } ?: 0); syncNav(); return }
+        val n = upNext.value ?: chooseNext()
+        if (n != null) startLoad(n.url, 0) else toast.tryEmit("No next video yet")
+    }
+
+    /** Previous: the playlist's previous video, else the video you watched before this one (where you left it). */
+    fun previous() {
+        val i = queueIndex.value
+        if (i > 0) { queueIndex.value = i - 1; startLoad(queue.value[i - 1].url, 0); return }
+        if (trailIdx > 0) { trailIdx--; navigating = true; startLoad(trail[trailIdx], Store.position(trail[trailIdx]).takeIf { it > 0 } ?: 0); syncNav(); return }
+        player.seekTo(0)
+    }
 
     private val skipMessages = ArrayList<androidx.media3.exoplayer.PlayerMessage>()
     /** Just after a skip, any pause that the user didn't ask for is undone. */
@@ -288,6 +317,7 @@ object PlayerHolder {
     }
 
     private fun startLoad(url: String, startMs: Long) {
+        pushTrail(url)
         cancelUpNext(); upNext.value = null
         loadJob?.cancel()
         retriedFor = null; allowed.clear(); lastSkip.value = null; clearLoop()

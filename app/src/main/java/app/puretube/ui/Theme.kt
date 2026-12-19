@@ -24,7 +24,7 @@ import app.puretube.R
 /** Light or dark, decided from Settings → Appearance (System follows the phone). */
 object ThemeState {
     var light by mutableStateOf(false)
-    var mode by mutableStateOf(app.puretube.data.Store.themeMode)
+    var mode by mutableStateOf(runCatching { app.puretube.data.Store.themeMode }.getOrDefault("system"))
     fun set(m: String) { mode = m; app.puretube.data.Store.themeMode = m }
 }
 private val L get() = ThemeState.light

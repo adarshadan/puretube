@@ -38,7 +38,8 @@ fun AskSheet(close: () -> Unit) {
     val hits = remember(asked, transcript) { if (asked.isBlank()) emptyList() else Ask.answer(asked, transcript) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+    // no scroll of its own: the bottom-sheet host already scrolls (nested scrolling crashes)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
         Text("Ask this video", style = MaterialTheme.typography.titleLarge)
         Text("Finds where it's discussed in the transcript. Tap a result to jump there.", color = TextDim, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))

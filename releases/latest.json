@@ -1,6 +1,6 @@
 {
-  "version": "4.1",
-  "size": 28169171,
-  "notes": "\u2022 Ask this video: find where something is said and jump to it, or ask Claude\n\u2022 Current chapter shown beside the timer\n\u2022 Sleep timer fades out gently over the last minute\n\u2022 Continue watching row on Home",
+  "version": "4.2",
+  "size": 28510823,
+  "notes": "\u2022 Fixes the crash when opening Ask\n\u2022 Subscribed menu: notify me of new videos, or unsubscribe\n\u2022 Previous / next video buttons always available, like back and forward",
   "apk": "releases/PureTube.apk"
 }

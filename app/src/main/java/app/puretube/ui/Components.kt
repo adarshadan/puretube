@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.combinedClickable
@@ -166,11 +171,48 @@ fun ChannelRow(c: ChannelItem, onClick: () -> Unit, trailing: @Composable (() ->
 
 @Composable
 fun SubscribeButton(c: ChannelItem, subscribed: Boolean) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val mod = Modifier.height(38.dp).clip(RoundedCornerShape(50))
-    if (subscribed) Box(mod.background(Surface2).clickable { Store.unsubscribe(c.url) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-        Text("Subscribed", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextDim)
+    if (subscribed) {
+        var menu by remember { mutableStateOf(false) }
+        var confirm by remember { mutableStateOf(false) }
+        var bell by remember(c.url) { mutableStateOf(Store.isNotify(c.url)) }
+        val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+            if (!ok) android.widget.Toast.makeText(ctx, "Notifications are off for PureTube. Turn them on in Android settings to get alerts.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        Box {
+            Row(mod.background(Surface2).clickable { menu = true }.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Icon(if (bell) androidx.compose.material.icons.Icons.Default.NotificationsActive else androidx.compose.material.icons.Icons.Default.NotificationsNone, null,
+                    tint = if (bell) Accent else TextDim, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Subscribed", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Fg)
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.ExpandMore, null, tint = TextDim, modifier = Modifier.size(18.dp))
+            }
+            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (bell) "Notifications on" else "Notify me of new videos") },
+                    leadingIcon = { androidx.compose.material3.Icon(if (bell) androidx.compose.material.icons.Icons.Default.NotificationsActive else androidx.compose.material.icons.Icons.Default.NotificationsNone, null) },
+                    trailingIcon = { if (bell) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Check, null, tint = Accent) },
+                    onClick = {
+                        bell = !bell; Store.setNotify(c.url, bell); app.puretube.notify.NewVideos.schedule(ctx); menu = false
+                        if (bell && android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx,
+                                android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        android.widget.Toast.makeText(ctx, if (bell) "You'll be notified when ${c.name} posts (checked about every 30 minutes)" else "Notifications off for ${c.name}", android.widget.Toast.LENGTH_SHORT).show()
+                    })
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Unsubscribe") },
+                    leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.PersonRemove, null) },
+                    onClick = { menu = false; confirm = true })
+            }
+        }
+        if (confirm) androidx.compose.material3.AlertDialog(onDismissRequest = { confirm = false },
+            title = { Text("Unsubscribe from ${c.name}?") },
+            text = { Text("Their videos will no longer appear in your Following feed.") },
+            confirmButton = { androidx.compose.material3.TextButton({ Store.unsubscribe(c.url); app.puretube.notify.NewVideos.schedule(ctx); confirm = false }) { Text("Unsubscribe") } },
+            dismissButton = { androidx.compose.material3.TextButton({ confirm = false }) { Text("Cancel") } })
     } else {
-      val ctx = androidx.compose.ui.platform.LocalContext.current
       Box(mod.background(Fg).clickable {
         Store.subscribe(c)
         val who = Store.currentAccount()?.name ?: "this profile"

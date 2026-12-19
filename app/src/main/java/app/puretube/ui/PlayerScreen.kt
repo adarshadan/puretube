@@ -34,6 +34,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -410,8 +411,10 @@ internal fun Controls(
         }
         // centre
         Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 36.dp else 22.dp)) {
-            val q by PlayerHolder.queue.collectAsState()
-            if (q.isNotEmpty()) MotionButton(Icons.Default.SkipPrevious, 40, nudge = -14f) { PlayerHolder.previous() }
+            val canPrev by PlayerHolder.canPrevious.collectAsState()
+            Box(Modifier.graphicsLayer { alpha = if (canPrev) 1f else 0.45f }) {
+                MotionButton(Icons.Default.SkipPrevious, 40, nudge = -14f) { PlayerHolder.previous() }
+            }
             MotionButton(Icons.Default.Replay10, 44, spin = -50f) { p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0)) }
             val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Box(Modifier.size(64.dp).pressScale(src, 0.9f).clip(CircleShape).background(Color.White)
@@ -420,7 +423,7 @@ internal fun Controls(
                 PlayPauseIcon(ps.playing, ps.ended, Color.Black, 36)
             }
             MotionButton(Icons.Default.Forward10, 44, spin = 50f) { p.seekTo(p.currentPosition + 10_000) }
-            if (q.isNotEmpty()) MotionButton(Icons.Default.SkipNext, 40, nudge = 14f) { PlayerHolder.next() }
+            MotionButton(Icons.Default.SkipNext, 40, nudge = 14f) { PlayerHolder.next() }
         }
         // bottom
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = if (fullscreen) 28.dp else 12.dp, vertical = if (fullscreen) 14.dp else 2.dp)) {

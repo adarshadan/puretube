@@ -44,5 +44,6 @@ class App : Application() {
         PlayerHolder.init(this)
         app.puretube.download.Downloads.init(this)
         if (Store.mcpEnabled) runCatching { McpService.start(this) }
+        runCatching { app.puretube.notify.NewVideos.schedule(this) }
     }
 }

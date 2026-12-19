@@ -199,7 +199,19 @@ object Store {
         save(l.map { if (sameChannel(it.url, oldUrl)) fixed.copy(avatar = it.avatar?.takeIf { a -> a.startsWith("http") } ?: fixed.avatar, name = it.name.ifBlank { fixed.name }) else it }
             .distinctBy { it.url.trimEnd('/') })
     }
-    fun unsubscribe(url: String) = save(_subs.value.filterNot { sameChannel(it.url, url) })
+    fun unsubscribe(url: String) { save(_subs.value.filterNot { sameChannel(it.url, url) }); setNotify(url, false) }
+
+    // ---------- new-video notifications (per profile) ----------
+    private fun normCh(u: String) = u.trimEnd('/')
+    fun notifyChannels(): Set<String> = prefs.getStringSet(key("notify", bucket(_profile.value)), emptySet())!!.toSet()
+    fun isNotify(url: String) = normCh(url) in notifyChannels()
+    fun setNotify(url: String, on: Boolean) {
+        val s = notifyChannels().toMutableSet(); if (on) s += normCh(url) else s -= normCh(url)
+        prefs.edit().putStringSet(key("notify", bucket(_profile.value)), s).apply()
+    }
+    /** Newest upload time already seen for a channel (0 = never checked). */
+    fun lastSeen(url: String) = prefs.getLong(key("seen:", bucket(_profile.value)) + normCh(url), 0L)
+    fun setLastSeen(url: String, ms: Long) = prefs.edit().putLong(key("seen:", bucket(_profile.value)) + normCh(url), ms).apply()
     fun addAll(list: List<ChannelItem>): Int {
         val fresh = list.filter { c -> !isSubscribed(c.url) }.distinctBy { it.url }
         save(_subs.value + fresh); return fresh.size
