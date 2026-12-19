@@ -1,25 +1,31 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- rounded play shape, periwinkle to violet -->
-    <path android:pathData="M38.00,38.00 L38.00,70.00 Q38.00,80.00 46.66,75.00 L74.34,59.00 Q83.00,54.00 74.34,49.00 L46.66,33.00 Q38.00,28.00 38.00,38.00 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="38" android:startY="28" android:endX="83" android:endY="80">
-                <item android:offset="0" android:color="#FFB9C4FF"/>
-                <item android:offset="0.5" android:color="#FF7B8CFF"/>
-                <item android:offset="1" android:color="#FF8B5CF6"/>
+    <!-- the letter P, its bowl drawn as a lens -->
+    <path android:pathData="M39,80 L39,44" android:strokeWidth="6" android:strokeLineCap="round" android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="30" android:startY="28" android:endX="80" android:endY="82">
+                <item android:offset="0" android:color="#FFFFFFFF"/>
+                <item android:offset="1" android:color="#FFE4E0D8"/>
             </gradient>
         </aapt:attr>
     </path>
-    <!-- glassy inner play -->
-    <path android:pathData="M49.00,45.50 L49.00,62.50 Q49.00,68.00 53.78,65.27 L68.72,56.73 Q73.50,54.00 68.72,51.27 L53.78,42.73 Q49.00,40.00 49.00,45.50 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="49" android:startY="40" android:endX="73" android:endY="68">
-                <item android:offset="0" android:color="#F2FFFFFF"/>
-                <item android:offset="1" android:color="#8CFFFFFF"/>
+    <path android:pathData="M54,29 a15,15 0 1,1 0,30 a15,15 0 1,1 0,-30" android:strokeWidth="6" android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="30" android:startY="28" android:endX="80" android:endY="82">
+                <item android:offset="0" android:color="#FFFFFFFF"/>
+                <item android:offset="1" android:color="#FFE4E0D8"/>
             </gradient>
         </aapt:attr>
     </path>
-    <!-- sparkle -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M72,27.5 Q73.1,32.9 78.5,34 Q73.1,35.1 72,40.5 Q70.9,35.1 65.5,34 Q70.9,32.9 72,27.5 Z"/>
+    <!-- champagne-gold pupil -->
+    <path android:pathData="M54,39 a5,5 0 1,1 0,10 a5,5 0 1,1 0,-10">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="49" android:startY="39" android:endX="59" android:endY="49">
+                <item android:offset="0" android:color="#FFF3E7CC"/>
+                <item android:offset="0.55" android:color="#FFD9C08E"/>
+                <item android:offset="1" android:color="#FFB8975E"/>
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

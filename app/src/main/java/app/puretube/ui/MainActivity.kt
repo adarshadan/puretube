@@ -316,8 +316,11 @@ fun TopBar(title: String? = null, onSearch: (() -> Unit)? = null) {
     val acct = accounts.firstOrNull { it.id == profile }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (title == null) {
-            // the app icon's mark: glowing ring around a play symbol
-            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_fg), null,
+            // the app icon's mark (a P whose bowl is a lens); one-colour version on the light theme
+            if (ThemeState.light) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_mono), null,
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Fg),
+                modifier = Modifier.size(34.dp).graphicsLayer { scaleX = 1.45f; scaleY = 1.45f })
+            else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_fg), null,
                 modifier = Modifier.size(34.dp).graphicsLayer { scaleX = 1.45f; scaleY = 1.45f })
             Spacer(Modifier.width(8.dp))
             Text("PureTube", style = MaterialTheme.typography.titleLarge, maxLines = 1)
