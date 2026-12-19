@@ -1,6 +1,6 @@
 {
-  "version": "4.3",
-  "size": 28519327,
-  "notes": "\u2022 Ask Claude: opens the Claude app, or offers the Play Store or claude.ai if it isn't installed",
+  "version": "4.4",
+  "size": 28521343,
+  "notes": "\u2022 New app icon\n\u2022 Sleep timer works with the screen off; new 5-minute and End of this video options; live countdown",
   "apk": "releases/PureTube.apk"
 }

@@ -151,6 +151,8 @@ object PlayerHolder {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
+            // keep the CPU and Wi-Fi awake while playing, so streaming and the sleep timer keep running with the screen off
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .build()
         // let Android change the screen's refresh rate to suit the video when it can do so without a blink
@@ -167,6 +169,9 @@ object PlayerHolder {
                 }
             }
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && sleepAtEnd.value) {
+                    sleepAtEnd.value = false; toast.tryEmit("Sleep timer: video finished"); return
+                }
                 if (state == Player.STATE_ENDED) {
                     val q = queue.value; val i = queueIndex.value
                     if (i >= 0 && i + 1 < q.size) { queueIndex.value = i + 1; startLoad(q[i + 1].url, 0) }
@@ -344,8 +349,18 @@ object PlayerHolder {
 
     fun setSpeed(s: Float) { player.playbackParameters = PlaybackParameters(s) }
 
+    /** Pause when the current video finishes (instead of autoplaying the next). */
+    val sleepAtEnd = MutableStateFlow(false)
+
     fun setSleepTimer(minutes: Int) {
+        sleepAtEnd.value = false
         sleepAt.value = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
+        if (sleepFading) { player.volume = 1f; sleepFading = false }
+        toast.tryEmit(if (minutes <= 0) "Sleep timer off" else "Pausing in $minutes min (the last minute fades out)")
+    }
+    fun setSleepAtEnd() {
+        sleepAt.value = 0L; sleepAtEnd.value = true
+        toast.tryEmit("Pausing when this video ends")
     }
 
     fun seekTo(ms: Long) = player.seekTo(ms.coerceAtLeast(0))

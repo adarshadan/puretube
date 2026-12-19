@@ -626,7 +626,11 @@ private fun Details(
                 item { Chip(Icons.Default.HighQuality, PlayerHolder.selected.value?.label ?: "Quality") { onSheet("quality") } }
                 item { Chip(Icons.Default.Speed, "${PlayerHolder.player.playbackParameters.speed}x") { onSheet("speed") } }
                 item { Chip(Icons.Default.Headphones, if (audioOnly) "Audio only ✓" else "Audio only") { PlayerHolder.setAudioOnly(!audioOnly) } }
-                item { Chip(Icons.Default.Bedtime, if (sleepAt > 0) "Sleep ${((sleepAt - System.currentTimeMillis()) / 60000) + 1}m" else "Sleep") { onSheet("sleep") } }
+                item {
+                    val atEnd by PlayerHolder.sleepAtEnd.collectAsState()
+                    val now by produceState(System.currentTimeMillis(), sleepAt) { while (sleepAt > 0) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+                    Chip(Icons.Default.Bedtime, when { atEnd -> "Sleep: end of video"; sleepAt > 0 -> "Sleep ${clock((sleepAt - now).coerceAtLeast(0))}"; else -> "Sleep" }) { onSheet("sleep") }
+                }
                 item { Chip(if (captions) Icons.Default.ClosedCaption else Icons.Default.ClosedCaptionOff, "Captions") { onCaptions() } }
                 item {
                     val la by PlayerHolder.loopA.collectAsState(); val lb by PlayerHolder.loopB.collectAsState()
@@ -1048,8 +1052,14 @@ internal fun ClipSheet(info: org.schabi.newpipe.extractor.stream.StreamInfo?, po
 
 @Composable
 internal fun SleepSheet(close: () -> Unit) {
+    val at by PlayerHolder.sleepAt.collectAsState(); val atEnd by PlayerHolder.sleepAtEnd.collectAsState()
+    val now by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     Text("Sleep timer", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-    listOf(0 to "Off", 10 to "10 minutes", 20 to "20 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "1 hour").forEach { (m, l) ->
+    val status = when { atEnd -> "Pauses when this video ends"; at > 0 -> "Pauses in ${clock((at - now).coerceAtLeast(0))}"; else -> "Off" }
+    Text(status, color = if (at > 0 || atEnd) Accent else TextDim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+    if (at > 0 || atEnd) SheetRow(Icons.Default.Close, "Turn off", null) { PlayerHolder.setSleepTimer(0); close() }
+    SheetRow(Icons.Default.Bedtime, "End of this video", null) { PlayerHolder.setSleepAtEnd(); close() }
+    listOf(5 to "5 minutes", 15 to "15 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "1 hour", 90 to "1 hour 30 minutes").forEach { (m, l) ->
         SheetRow(Icons.Default.Bedtime, l, null) { PlayerHolder.setSleepTimer(m); close() }
     }
 }
