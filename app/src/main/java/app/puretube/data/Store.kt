@@ -162,6 +162,16 @@ object Store {
     var mcpEnabled: Boolean
         get() = prefs.getBoolean("mcp_enabled", false)
         set(v) = prefs.edit().putBoolean("mcp_enabled", v).apply()
+    /** Public access for the Claude connection (tunnel), plus an optional permanent Cloudflare tunnel. */
+    var tunnelEnabled: Boolean
+        get() = prefs.getBoolean("tunnel_on", false)
+        set(v) = prefs.edit().putBoolean("tunnel_on", v).apply()
+    var tunnelToken: String
+        get() = prefs.getString("tunnel_token", "") ?: ""
+        set(v) = prefs.edit().putString("tunnel_token", v.trim()).apply()
+    var tunnelHost: String
+        get() = prefs.getString("tunnel_host", "") ?: ""
+        set(v) = prefs.edit().putString("tunnel_host", v.trim()).apply()
     var mcpPort: Int
         get() = prefs.getInt("mcp_port", 8765)
         set(v) = prefs.edit().putInt("mcp_port", v).apply()

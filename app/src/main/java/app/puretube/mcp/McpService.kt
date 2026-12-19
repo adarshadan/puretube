@@ -32,7 +32,7 @@ class McpService : Service() {
         val n: Notification = NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle("Claude can connect to PureTube")
-            .setContentText(endpoint())
+            .setContentText(if (Store.tunnelEnabled) "Reachable from anywhere through a secure link" else endpoint())
             .setContentIntent(open).setOngoing(true).build()
         ServiceCompat.startForeground(this, 77, n,
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
@@ -41,10 +41,12 @@ class McpService : Service() {
                 .onFailure { status.value = "Failed: ${it.message}" }.getOrNull()
             if (server != null) status.value = "Running"
         }
+        if (Store.tunnelEnabled) Tunnel.start(this, Store.mcpPort) else Tunnel.stop()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        Tunnel.stop()
         server?.stop(); server = null; status.value = "Stopped"
         super.onDestroy()
     }

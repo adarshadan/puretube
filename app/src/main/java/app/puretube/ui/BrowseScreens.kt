@@ -635,6 +635,8 @@ fun SettingsScreen(onSignIn: () -> Unit = {}, onAddAccount: () -> Unit = {}) {
                     Spacer(Modifier.height(4.dp))
                     Text("Claude Code (on a computer on the same Wi-Fi):", fontSize = 12.sp, color = TextDim)
                     Mono(null, "claude mcp add --transport http puretube $endpoint --header \"Authorization: Bearer $token\"", ctx)
+                    TunnelCard(ctx)
+                    Spacer(Modifier.height(8.dp))
                     Text("Claude Desktop (claude_desktop_config.json):", fontSize = 12.sp, color = TextDim)
                     Mono(null, "\"puretube\": {\"command\": \"npx\", \"args\": [\"-y\", \"mcp-remote\", \"$endpoint?token=$token\", \"--allow-http\"]}", ctx)
                 }
@@ -907,6 +909,47 @@ private fun SettingRow(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
         Text(title, Modifier.weight(1f)); Text("${value}p", color = Accent, fontWeight = FontWeight.SemiBold)
         DropdownMenu(open, { open = false }) {
             options.forEach { h -> DropdownMenuItem(text = { Text("${h}p" + if (h >= 2160) " (4K)" else "") }, onClick = { onPick(h); open = false }) }
+        }
+    }
+}
+
+/** "Use from anywhere": a secure public link so the Claude app, claude.ai and any computer can connect. */
+@Composable
+private fun TunnelCard(ctx: Context) {
+    var on by remember { mutableStateOf(Store.tunnelEnabled) }
+    val st by app.puretube.mcp.Tunnel.status.collectAsState()
+    val url by app.puretube.mcp.Tunnel.url.collectAsState()
+    var advanced by remember { mutableStateOf(Store.tunnelToken.isNotBlank()) }
+    var tok by remember { mutableStateOf(Store.tunnelToken) }
+    var host by remember { mutableStateOf(Store.tunnelHost) }
+    fun restart() { if (on) { app.puretube.mcp.Tunnel.stop(); McpService.start(ctx) } }
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).background(Bg, RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Use from anywhere", fontWeight = FontWeight.SemiBold)
+                Text("Claude app on this phone, claude.ai, or any computer — through a secure https link", fontSize = 12.sp, color = TextDim)
+            }
+            Switch(on, { on = it; Store.tunnelEnabled = it; if (it) McpService.start(ctx) else app.puretube.mcp.Tunnel.stop() })
+        }
+        if (on) {
+            Spacer(Modifier.height(6.dp))
+            Text("Link: $st", fontSize = 12.sp, color = if (st == "Connected") SponsorGreen else TextDim)
+            app.puretube.mcp.Tunnel.connectorUrl()?.takeIf { url != null }?.let { cu ->
+                Mono("Connector URL — paste this into Claude", cu, ctx)
+                Text("Claude app: Settings → Connectors → Add custom connector → name \"PureTube\", paste the URL, Add. " +
+                    "It works the same on claude.ai and Claude Desktop, and for Claude Code: claude mcp add --transport http puretube \"$cu\"",
+                    fontSize = 11.sp, color = TextDim)
+                if (Store.tunnelToken.isBlank()) Text("Quick link: the address changes whenever the link restarts (e.g. after a reboot). " +
+                    "Add a permanent link below to keep it the same forever.", fontSize = 11.sp, color = TextDim, modifier = Modifier.padding(top = 4.dp))
+            }
+            TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide permanent link" else "Permanent link (optional)") }
+            if (advanced) {
+                Text("Create a free tunnel at one.dash.cloudflare.com → Networks → Tunnels, add a public hostname that points to " +
+                    "http://localhost:${Store.mcpPort}, then paste its token and hostname here.", fontSize = 11.sp, color = TextDim)
+                OutlinedTextField(tok, { tok = it }, singleLine = true, label = { Text("Tunnel token") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(host, { host = it }, singleLine = true, label = { Text("Public hostname, e.g. tube.example.com") }, modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = { Store.tunnelToken = tok; Store.tunnelHost = host; restart() }) { Text("Save and reconnect") }
+            }
         }
     }
 }

@@ -13,8 +13,8 @@ android {
         applicationId = "app.puretube"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "3.1"
+        versionCode = 23
+        versionName = "3.2"
     }
 
     signingConfigs {
@@ -45,6 +45,8 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources.excludes += setOf("META-INF/*", "!META-INF/services/**")
+        // the tunnel program must be unpacked to disk so it can run
+        jniLibs.useLegacyPackaging = true
     }
     lint { abortOnError = false; checkReleaseBuilds = false }
     testOptions { unitTests.isReturnDefaultValues = true; unitTests.isIncludeAndroidResources = true; unitTests.all { it.maxHeapSize = "1536m"; it.jvmArgs("-XX:+UseSerialGC") } }

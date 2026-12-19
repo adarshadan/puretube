@@ -28,7 +28,9 @@ class McpServer(port: Int, private val token: () -> String = { Store.mcpToken })
 
     override fun serve(session: IHTTPSession): Response {
         if (session.uri.trimEnd('/') != "/mcp") {
-            return text(Response.Status.OK, "PureTube MCP server is running. Endpoint: /mcp")
+            // only the root answers; discovery probes (e.g. /.well-known/...) get a clean 404 so clients don't expect OAuth
+            return if (session.uri == "/" || session.uri.isEmpty()) text(Response.Status.OK, "PureTube MCP server is running. Endpoint: /mcp")
+                else newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
         // Always drain the body first so keep-alive connections stay in sync.
         val body = readBody(session)
