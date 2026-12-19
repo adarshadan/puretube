@@ -1,6 +1,6 @@
 {
-  "version": "3.8",
-  "size": 28150195,
-  "notes": "\u2022 Standard quality names (1080p, 1440p\u2026) for videos that aren't 16:9\n\u2022 Smoother sponsor skips: gentler fades and a much shorter pause",
+  "version": "3.9",
+  "size": 28150467,
+  "notes": "\u2022 Fixes the app not opening in 3.8\n\u2022 Standard quality names (1080p, 1440p\u2026)\n\u2022 Smoother sponsor skips with a much shorter pause",
   "apk": "releases/PureTube.apk"
 }

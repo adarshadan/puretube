@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.dash.DefaultDashChunkSource
@@ -141,10 +142,10 @@ object PlayerHolder {
                     .setAudioProcessors(arrayOf(androidx.media3.exoplayer.audio.TeeAudioProcessor(AudioTap)))
                     .build()
         }.setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-        val buffer = if (Store.hifiVideo) DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 2_000, 4_000).build()
-            else DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 60_000, 1_000, 2_500).build()
+        val buffer = if (Store.hifiVideo) QuickResume(30_000, 120_000, 2_000, 4_000) { quickStart }
+            else QuickResume(15_000, 60_000, 1_000, 2_500) { quickStart }
         player = ExoPlayer.Builder(app, renderers)
-            .setLoadControl(QuickResume(buffer))
+            .setLoadControl(buffer)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -230,11 +231,6 @@ object PlayerHolder {
     /** True for a moment after a sponsor skip: playback restarts as soon as a little video is ready. */
     @Volatile var quickStart = false
 
-    /** Normal buffering rules, except right after a skip, when 0.35 s of video is enough to carry on. */
-    private class QuickResume(private val base: androidx.media3.exoplayer.LoadControl) : androidx.media3.exoplayer.LoadControl by base {
-        override fun shouldStartPlayback(p: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
-            (quickStart && p.bufferedDurationUs >= 350_000) || base.shouldStartPlayback(p)
-    }
     /** Brief dim of the picture during a skip (0 = none, 1 = fully dark); the player screen draws it. */
     val skipDim = MutableStateFlow(0f)
     private var skipJob: Job? = null
@@ -581,4 +577,17 @@ object PlayerHolder {
             if (++n % 12 == 0 && player.isPlaying) Store.savePosition(v.url, pos)
         }
     }
+}
+
+
+/**
+ * The standard buffering rules, except right after a sponsor skip (quick() is true),
+ * when 0.35 s of video is enough to carry on. Built on DefaultLoadControl so every other
+ * player callback keeps its normal behaviour.
+ */
+internal class QuickResume(minMs: Int, maxMs: Int, playMs: Int, rebufferMs: Int, private val quick: () -> Boolean) :
+    DefaultLoadControl(androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+        minMs, maxMs, playMs, rebufferMs, C.LENGTH_UNSET, false, 0, false) {
+    override fun shouldStartPlayback(p: LoadControl.Parameters): Boolean =
+        (quick() && p.bufferedDurationUs >= 350_000) || super.shouldStartPlayback(p)
 }
