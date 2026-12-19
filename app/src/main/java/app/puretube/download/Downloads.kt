@@ -275,7 +275,11 @@ object Downloads {
                 }
                 active.value = DlJob(v.title, opt.label, 92, "Joining video and audio")
                 val out = File(tmp, "out.mp4"); out.delete()
-                mux(vf, af, out)
+                // fast join: copy the tracks as they are; the slower editor is only a fallback
+                val joined = runCatching {
+                    withContext(Dispatchers.IO) { joinTracks(vf, af, out) { f -> active.value = DlJob(v.title, opt.label, 92 + (f * 7).toInt(), "Joining video and audio") } }
+                }
+                if (joined.isFailure) { out.delete(); mux(vf, af, out) }
                 val uri = publish(out, "${safe(v.title)} (${opt.label}).mp4", "video/mp4", audio = false)
                 record(v, uri, opt, out.length(), false, info.duration)
                 vf.delete(); af.delete(); out.delete()
@@ -289,7 +293,55 @@ object Downloads {
         }
     }
 
-    /** Puts the separate video and audio tracks into one MP4 without re-encoding. */
+    /**
+     * Joins the video-only and audio-only files into one MP4 by copying their samples straight
+     * across (no decoding or re-encoding), interleaved by time. Takes seconds even for long videos.
+     */
+    internal fun joinTracks(video: File, audio: File, out: File, onProgress: (Float) -> Unit) {
+        val ve = android.media.MediaExtractor().apply { setDataSource(video.absolutePath) }
+        val ae = android.media.MediaExtractor().apply { setDataSource(audio.absolutePath) }
+        val muxer = android.media.MediaMuxer(out.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        try {
+            fun pick(e: android.media.MediaExtractor, prefix: String): Pair<Int, android.media.MediaFormat> {
+                for (i in 0 until e.trackCount) {
+                    val f = e.getTrackFormat(i)
+                    if (f.getString(android.media.MediaFormat.KEY_MIME)?.startsWith(prefix) == true) { e.selectTrack(i); return i to f }
+                }
+                error("no $prefix track")
+            }
+            val (_, vf) = pick(ve, "video/"); val (_, af) = pick(ae, "audio/")
+            val vt = muxer.addTrack(vf); val at = muxer.addTrack(af)
+            val dur = (if (vf.containsKey(android.media.MediaFormat.KEY_DURATION)) vf.getLong(android.media.MediaFormat.KEY_DURATION) else 0L).coerceAtLeast(1)
+            muxer.start()
+            val cap = maxOf(
+                if (vf.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE)) vf.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE) else 0,
+                4 * 1024 * 1024)
+            val buf = java.nio.ByteBuffer.allocateDirect(cap)
+            val info = android.media.MediaCodec.BufferInfo()
+            var vDone = false; var aDone = false; var lastReport = -1
+            fun copy(e: android.media.MediaExtractor, track: Int): Boolean {
+                buf.clear()
+                val n = e.readSampleData(buf, 0)
+                if (n < 0) return false
+                info.set(0, n, e.sampleTime, if ((e.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0) android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                muxer.writeSampleData(track, buf, info)
+                e.advance(); return true
+            }
+            while (!vDone || !aDone) {
+                // write whichever track is behind, so the file is interleaved
+                val useVideo = !vDone && (aDone || ve.sampleTime <= ae.sampleTime)
+                if (useVideo) { if (!copy(ve, vt)) vDone = true else {
+                    val pct = (ve.sampleTime * 100 / dur).toInt()
+                    if (pct != lastReport) { lastReport = pct; onProgress((pct / 100f).coerceIn(0f, 1f)) }
+                } } else if (!copy(ae, at)) aDone = true
+            }
+            muxer.stop()
+        } finally {
+            runCatching { muxer.release() }; ve.release(); ae.release()
+        }
+    }
+
+    /** Puts the separate video and audio tracks into one MP4 using the media editor (slower fallback). */
     private suspend fun mux(video: File, audio: File, out: File) {
         val result = CompletableDeferred<Unit>()
         withContext(Dispatchers.Main) {

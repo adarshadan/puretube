@@ -1,6 +1,6 @@
 {
-  "version": "4.7",
-  "size": 28529119,
-  "notes": "\u2022 Downloads fixed (no more 403 errors) and much faster: parallel pieces, video and audio together",
+  "version": "4.8",
+  "size": 28531763,
+  "notes": "\u2022 Downloads no longer stall at 92%: video and audio are joined directly in seconds, with progress",
   "apk": "releases/PureTube.apk"
 }
