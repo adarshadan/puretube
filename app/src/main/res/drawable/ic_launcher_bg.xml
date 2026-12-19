@@ -1,20 +1,30 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- matte graphite -->
+    <!-- sapphire to midnight -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108">
-                <item android:offset="0" android:color="#FF1E1F25"/>
-                <item android:offset="1" android:color="#FF0C0C0F"/>
+                <item android:offset="0" android:color="#FF2F55D4"/>
+                <item android:offset="0.55" android:color="#FF1B2687"/>
+                <item android:offset="1" android:color="#FF0E1347"/>
             </gradient>
         </aapt:attr>
     </path>
-    <!-- faint top-left sheen -->
+    <!-- violet glow, bottom right -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="34" android:centerY="22" android:gradientRadius="70">
-                <item android:offset="0" android:color="#12FFFFFF"/>
+            <gradient android:type="radial" android:centerX="88" android:centerY="92" android:gradientRadius="48">
+                <item android:offset="0" android:color="#73A855F7"/>
+                <item android:offset="1" android:color="#00A855F7"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- soft light, top left -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="26" android:centerY="18" android:gradientRadius="60">
+                <item android:offset="0" android:color="#24FFFFFF"/>
                 <item android:offset="1" android:color="#00FFFFFF"/>
             </gradient>
         </aapt:attr>

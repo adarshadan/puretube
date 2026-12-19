@@ -316,10 +316,14 @@ fun TopBar(title: String? = null, onSearch: (() -> Unit)? = null) {
     val acct = accounts.firstOrNull { it.id == profile }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (title == null) {
-            // the app icon's mark (a P whose bowl is a lens); one-colour version on the light theme
-            if (ThemeState.light) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_mono), null,
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Fg),
-                modifier = Modifier.size(34.dp).graphicsLayer { scaleX = 1.45f; scaleY = 1.45f })
+            // the app icon's mark (a P whose bowl is a lens); a sapphire tile on the light theme
+            if (ThemeState.light) Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))) {
+                // light theme: the full sapphire icon as a small tile, so the mark keeps its colour
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_bg), null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_fg), null,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f })
+            }
             else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.puretube.R.drawable.ic_launcher_fg), null,
                 modifier = Modifier.size(34.dp).graphicsLayer { scaleX = 1.45f; scaleY = 1.45f })
             Spacer(Modifier.width(8.dp))
